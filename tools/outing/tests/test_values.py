@@ -1,0 +1,158 @@
+import contextlib
+import dataclasses
+import io
+import json
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+import outing
+from outinglib import values
+from outinglib.logread import parse_line, read_window
+from outinglib.pgndb import PgnDb
+from tests.test_census import GARMIN, NAV, fr, run
+from tests.test_fastpacket import frames as fast_frames
+from tests.test_pgndb import CANBOAT
+
+SNAP = Path(__file__).resolve().parent / "fixtures" / "n2kd-stdout.jsonl"
+
+
+def load(path):
+    return read_window([path], None, None)[0]
+
+
+def depth(ts):
+    # depth 1.00 m, offset 0, range NA (resolution 0.01)
+    return fr(ts, 128267, 1, bytes([0, 100, 0, 0, 0, 0, 0xFF, 0xFF]))
+
+
+def ais(ts, pgn, mmsi, seq):
+    payload = bytearray(51)
+    payload[1:5] = mmsi.to_bytes(4, "little")
+    out = []
+    for f in fast_frames(bytes(payload), 7, seq, pgn):
+        out.append(dataclasses.replace(f, ts=ts))
+    return out
+
+
+class ValuesTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = PgnDb.load(CANBOAT)
+        cls.nav = load(NAV)
+        cls.stats = values.value_stats(cls.nav, cls.db)
+
+    def test_depth_stats(self):
+        e = self.stats[(128267, 1, "depth")]
+        self.assertEqual(e["count"], 960)
+        self.assertEqual(e["gaps"], 0)
+        first = next(f for f in self.nav if f.pgn == 128267)
+        self.assertEqual(self.db.decode(128267, first.data)["depth"], 8.0)
+        self.assertEqual(e["last"], 53.88)
+
+    def test_position_last(self):
+        last = [f for f in self.nav if f.pgn == 129025][-1]
+        want = self.db.decode(129025, last.data)["latitude"]
+        self.assertEqual(
+            self.stats[(129025, 1, "latitude")]["last"], want)
+
+    def test_not_available_counted(self):
+        stats = values.value_stats(load(GARMIN), self.db)
+        e = stats[(128267, 35, "depth")]
+        self.assertEqual(e["none_count"], e["count"])
+        self.assertTrue(e["count"] > 0)
+        lines = values.format_values(stats)
+        self.assertTrue(any("depth" in l and "NA" in l for l in lines))
+
+    def test_gap(self):
+        fs = [depth(t) for t in (0, 1, 2, 6, 7)]
+        e = values.value_stats(fs, self.db)[(128267, 1, "depth")]
+        self.assertEqual(e["gaps"], 1)
+        self.assertEqual(e["max_gap"], 4.0)
+
+    def test_ais_summary(self):
+        fs = (ais(1, 129039, 111111111, 1) + ais(2, 129039, 111111111, 2)
+              + ais(3, 129039, 222222222, 3))
+        s = values.ais_summary(fs, self.db)
+        self.assertEqual(s["targets"], 2)
+        self.assertEqual(s["class_b"], 2)
+        self.assertEqual(s["by_pgn"], {129039: 3})
+        text = "\n".join(values.format_ais(s))
+        self.assertNotIn("1111", text)
+
+    def test_ais_not_listed(self):
+        fs = ais(1, 129039, 111111111, 1)
+        stats = values.value_stats(fs, self.db)
+        self.assertEqual(values.format_values(stats), [])
+
+    def test_cross_check_agrees(self):
+        snap = json.loads(SNAP.read_text())
+        self.assertEqual(values.cross_check(self.stats, snap), [])
+
+    def test_cross_check_mismatch(self):
+        snap = json.loads(SNAP.read_text())
+        snap["depth"] += 1.0
+        bad = values.cross_check(self.stats, snap)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("depth", bad[0])
+
+    def test_cross_check_one_sided(self):
+        snap = json.loads(SNAP.read_text())
+        snap["hdg"] = None
+        bad = values.cross_check(self.stats, snap)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("heading", bad[0])
+
+    def test_n2kd_missing(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = values.n2kd_snapshot(
+                Path("/nonexistent"), Path("x"), CANBOAT)
+        self.assertIsNone(got)
+        self.assertIn("n2kd not found", out.getvalue())
+
+    def _fake(self, body):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d))
+        p = Path(d) / "n2kd"
+        p.write_text("#!/bin/sh\n" + body)
+        p.chmod(p.stat().st_mode | stat.S_IXUSR)
+        return p
+
+    def test_n2kd_snapshot_runs(self):
+        fake = self._fake("echo '{\"type\":\"vessel\",\"depth\":1.5}'\n"
+                          "echo '{\"type\":\"ais\"}'\n")
+        got = values.n2kd_snapshot(fake, Path("x"), CANBOAT)
+        self.assertEqual(got["depth"], 1.5)
+
+    def test_n2kd_failure_one_line(self):
+        fake = self._fake("exit 3\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            got = values.n2kd_snapshot(fake, Path("x"), CANBOAT)
+        self.assertIsNone(got)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+
+    def test_width(self):
+        lines = values.format_values(self.stats)
+        stats = values.value_stats(load(GARMIN), self.db)
+        lines += values.format_values(stats)
+        lines += values.format_ais(values.ais_summary(self.nav, self.db))
+        self.assertTrue(lines)
+        self.assertTrue(all(len(l) <= 72 for l in lines), lines)
+
+    def test_command(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d))
+        raw = Path(d) / "n2k-000001-20261203-000000.log"
+        raw.write_text(NAV.read_text())
+        rc, text = run("--rawlog", d, "--pgns", str(CANBOAT), "values",
+                       "--minutes", "20", "--ais", "--n2kd",
+                       "/nonexistent")
+        self.assertEqual(rc, 0)
+        self.assertIn("depth", text)
+        self.assertIn("n2kd not found", text)
+        self.assertIn("AIS targets", text)
+        self.assertTrue(all(len(l) <= 72 for l in text.splitlines()))

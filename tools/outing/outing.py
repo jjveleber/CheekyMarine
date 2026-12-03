@@ -15,7 +15,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from outinglib import census, marks, pgndb, status, txframes  # noqa: E402
+from outinglib import (census, marks, pgndb, status, txframes,  # noqa: E402
+                       values)
 from outinglib.logread import DEFAULT_RAWDIR, LogError  # noqa: E402
 from outinglib.window import add_window_options, resolve_window  # noqa: E402
 
@@ -109,6 +110,38 @@ def run_census(args):
     return 0
 
 
+def register_values(sub):
+    p = sub.add_parser("values", help="value quality and n2kd check")
+    add_window_options(p)
+    p.add_argument("--ais", action="store_true", help="AIS summary")
+    p.add_argument("--n2kd", metavar="PATH",
+                   default=str(values.DEFAULT_N2KD))
+
+
+def run_values(args):
+    path = pgndb.find_pgns(args.pgns)
+    db = pgndb.PgnDb.load(path)
+    frames, start, end = resolve_window(args)
+    stats = values.value_stats(frames, db)
+    print("%s to %s (%.0f s)" % (hms(start), hms(end), end - start))
+    for line in values.format_values(stats) or ["no key values"]:
+        print(line)
+    if args.ais:
+        for line in values.format_ais(values.ais_summary(frames, db)):
+            print(line)
+    sl = values.temp_slice(frames)
+    try:
+        snap = values.n2kd_snapshot(Path(args.n2kd), sl, path)
+    finally:
+        sl.unlink(missing_ok=True)
+    if snap is not None:
+        bad = values.cross_check(stats, snap)
+        print("n2kd mismatches:" if bad else "n2kd agrees")
+        for line in bad:
+            print("  " + line)
+    return 0
+
+
 def register_frames(sub):
     p = sub.add_parser("frames", help="transmit test frames (cansend)")
     p.add_argument("--sa", type=int, required=True, metavar="N")
@@ -152,6 +185,7 @@ COMMANDS = {
     "marks": (register_marks, run_marks),
     "keep": (register_keep, run_keep),
     "census": (register_census, run_census),
+    "values": (register_values, run_values),
     "frames": (register_frames, run_frames),
     "txcheck": (register_txcheck, run_txcheck),
 }
