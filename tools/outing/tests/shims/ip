@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Test shim: answers from $SHIM_DIR/state (kind=, mode=) and logs calls.
+: "${SHIM_DIR:?}"
+echo "ip $*" >> "$SHIM_DIR/ip.log"
+. "$SHIM_DIR/state"
+fix="$(dirname "$0")/../fixtures"
+case "$*" in
+  "link set "*)
+    case "$*" in
+      *"listen-only on"*) [ -n "${SHIM_STUCK:-}" ] || mode=listen ;;
+      *"listen-only off"*) mode=normal ;;
+    esac
+    printf 'kind=%s\nmode=%s\n' "$kind" "$mode" > "$SHIM_DIR/state"
+    ;;
+  "-j -d -s link show "*)
+    if [ "$kind" = vcan ]; then
+      cat "$fix/ip-vcan.json"
+    elif [ "$mode" = listen ]; then
+      cat "$fix/ip-can-listen.json"
+    elif [ -n "${SHIM_ERRORS:-}" ]; then
+      cat "$fix/ip-can-normal-errors.json"
+    else
+      sed 's/"ctrlmode":\["LISTEN-ONLY"\]/"ctrlmode":[]/' \
+        "$fix/ip-can-listen.json"
+    fi
+    ;;
+  "-d link show "*)
+    if [ "$kind" = vcan ]; then
+      echo "5: vcan0: <NOARP,UP,LOWER_UP> mtu 72"
+      echo "    vcan numtxqueues 1 numrxqueues 1"
+    elif [ "$mode" = listen ]; then
+      echo "3: can0: <NOARP,UP,LOWER_UP,ECHO> mtu 16"
+      echo "    can <LISTEN-ONLY> state ERROR-ACTIVE"
+    else
+      echo "3: can0: <NOARP,UP,LOWER_UP,ECHO> mtu 16"
+      echo "    can state ERROR-ACTIVE"
+    fi
+    ;;
+esac
+exit 0

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test shim: never real sudo. Run the command (also a shim) as is.
+echo "sudo $*" >> "${SHIM_DIR:?}/sudo.log"
+exec "$@"

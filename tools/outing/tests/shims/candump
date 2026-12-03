@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test shim: record the PID, write nothing, sleep until killed.
+echo $$ > "${SHIM_DIR:?}/candump.pid"
+exec sleep 600

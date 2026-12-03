@@ -1,0 +1,281 @@
+"""Run tx-test.sh and listen-only.sh against shims on a pseudo-terminal.
+
+The shims never call real sudo, ip, cansend, candump or systemctl."""
+import os
+import pty
+import select
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from outinglib.txframes import frames
+
+TOOLS = Path(__file__).resolve().parents[1]
+SHIMS = Path(__file__).resolve().parent / "shims"
+PROMPT = "Ctrl-C to abort "
+LIMIT = 60  # seconds before a hung script fails the test
+
+
+class ScriptCase(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.tmp = Path(d.name)
+        self.set_state("can", "listen")
+        raw = self.tmp / "raw"
+        raw.mkdir()
+        future = time.time() + 3600
+        (raw / "n2k-000001-20261203-100000.log").write_text(
+            "".join("(%.6f) can0 19F51200#0102030405060708\n"
+                    % (future + i) for i in range(3)))
+        self.env = dict(
+            os.environ, SHIM_DIR=str(self.tmp),
+            PATH="%s:%s" % (SHIMS, os.environ["PATH"]),
+            TX_DIR=str(self.tmp), OUTING_RAWLOG=str(raw),
+            OUTING_MARKS=str(self.tmp / "marks.jsonl"),
+            TX_WAIT_NORMAL="0.1", TX_WAIT_CLAIM="0.1",
+            TX_WAIT_REQUEST="0.1")
+        self.addCleanup(self.kill_candump)
+
+    def kill_candump(self):
+        pid = self.candump_pid()
+        if pid:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def set_state(self, kind, mode):
+        (self.tmp / "state").write_text("kind=%s\nmode=%s\n" % (kind, mode))
+
+    def log(self, name):
+        p = self.tmp / name
+        return p.read_text().splitlines() if p.exists() else []
+
+    def sets(self):
+        return [x for x in self.log("ip.log") if x.startswith("ip link set")]
+
+    def cansends(self):
+        return [x.split()[-1] for x in self.log("cansend.log")]
+
+    def candump_pid(self):
+        p = self.tmp / "candump.pid"
+        return int(p.read_text()) if p.exists() else None
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def run_pty(self, argv, answers=()):
+        """Run on a pty. answers[i] is sent at prompt i+1: b"\\n" for
+        Enter, b"\\x03" for Ctrl-C. Returns (exit status, output)."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(TOOLS)
+            os.execvpe(argv[0], argv, self.env)
+        out = b""
+        seen = 0
+        deadline = time.time() + LIMIT
+        status = None
+        try:
+            while time.time() < deadline:
+                r, _, _ = select.select([fd], [], [], 0.2)
+                if r:
+                    try:
+                        chunk = os.read(fd, 4096)
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        break
+                    out += chunk
+                    if out.count(PROMPT.encode()) > seen:
+                        seen += 1
+                        if seen <= len(answers):
+                            os.write(fd, answers[seen - 1])
+            else:
+                self.fail("script hung; output so far:\n%s"
+                          % out.decode(errors="replace"))
+            wpid, status = os.waitpid(pid, 0)
+            pid = None
+        finally:
+            if pid:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            os.close(fd)
+        return os.waitstatus_to_exitcode(status), out.decode(
+            errors="replace")
+
+    def run_plain(self, argv, stdin=subprocess.DEVNULL):
+        r = subprocess.run(argv, cwd=TOOLS, env=self.env, stdin=stdin,
+                           capture_output=True, text=True, timeout=LIMIT)
+        return r.returncode, r.stdout + r.stderr
+
+    def tx(self, sa, answers):
+        return self.run_pty(["bash", str(TOOLS / "tx-test.sh"), str(sa)],
+                            answers)
+
+
+class ListenOnlyTest(ScriptCase):
+    def test_shims_present(self):
+        for n in ("sudo", "ip", "cansend", "candump", "systemctl"):
+            self.assertTrue(os.access(SHIMS / n, os.X_OK), n)
+
+    def test_listen_only_can(self):
+        self.set_state("can", "normal")
+        rc, out = self.run_plain(["bash", str(TOOLS / "listen-only.sh")])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("can0: LISTEN-ONLY", out)
+        self.assertIn("ip link set can0 type can bitrate 250000 "
+                      "listen-only on", self.sets())
+
+    def test_listen_only_vcan(self):
+        self.set_state("vcan", "listen")
+        rc, out = self.run_plain(["bash", str(TOOLS / "listen-only.sh")])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("vcan: mode switch skipped", out)
+        self.assertEqual(self.sets(), [])
+
+    def test_listen_only_fails_loudly(self):
+        self.set_state("can", "normal")
+        self.env["SHIM_STUCK"] = "1"
+        rc, out = self.run_plain(["bash", str(TOOLS / "listen-only.sh")])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("can0: LISTEN-ONLY", out)
+
+
+class TxTestTest(ScriptCase):
+    def assert_restored(self):
+        # The brief says the last `ip link set` holds "listen-only on",
+        # but listen-only.sh must end with `up` (the mode can only be
+        # set while the interface is down). So: the last mode setting
+        # is "on", and only the closing `up` follows it.
+        sets = self.sets()
+        modes = [i for i, s in enumerate(sets) if "listen-only" in s]
+        self.assertIn("listen-only on", sets[modes[-1]])
+        self.assertEqual(sets[modes[-1] + 1:], ["ip link set can0 up"])
+        pid = self.candump_pid()
+        if pid:
+            self.assertFalse(self.alive(pid), "candump still running")
+
+    def test_full_run(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.cansends(), [f for _, f in frames(240)])
+        self.assert_restored()
+        self.assertEqual(len(self.log("cansend.log")), 4)
+        self.assertIn("listen-only off", " ".join(self.sets()))
+        self.assertIn("tx-test done", out)
+        marks = (self.tmp / "marks.jsonl").read_text()
+        self.assertIn("tx-test start", marks)
+        self.assertIn("tx-test end", marks)
+
+    def test_full_run_vcan(self):
+        self.set_state("vcan", "listen")
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(len(self.cansends()), 4)
+        self.assertEqual(self.sets(), [])
+
+    def test_prompt_shows_exact_cansend_line(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertIn("cansend can0 18EEFFF0#EEC4C0FF0082F1C0", out)
+
+    def test_ctrl_c_at_second_prompt_sends_nothing(self):
+        rc, out = self.tx(240, [b"\n", b"\x03"])
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+        on = [s for s in self.sets() if "listen-only on" in s]
+        self.assertEqual(len(on), 1, "restore must run once")
+
+    def test_ctrl_c_after_claim(self):
+        rc, out = self.tx(240, [b"\n", b"\n", b"\x03"])
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
+        self.assert_restored()
+
+    def test_ctrl_c_at_first_prompt(self):
+        rc, out = self.tx(240, [b"\x03"])
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
+    def test_sigterm_restores(self):
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(TOOLS)
+            os.execvpe("bash", ["bash", str(TOOLS / "tx-test.sh"), "240"],
+                       self.env)
+        try:
+            out = b""
+            deadline = time.time() + LIMIT
+            while PROMPT.encode() not in out:
+                self.assertLess(time.time(), deadline, "no prompt")
+                if select.select([fd], [], [], 0.2)[0]:
+                    out += os.read(fd, 4096)
+            os.kill(pid, signal.SIGTERM)
+            while True:
+                try:
+                    if not os.read(fd, 4096):
+                        break
+                except OSError:
+                    break
+            _, status = os.waitpid(pid, 0)
+            pid = None
+        finally:
+            if pid:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            os.close(fd)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 143)
+        self.assert_restored()
+
+    def test_txcheck_failure_restores(self):
+        self.env["SHIM_ERRORS"] = "1"
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("txcheck found problems", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
+    def test_restore_failure_is_loud(self):
+        self.env["SHIM_STUCK"] = "1"
+        rc, out = self.tx(240, [b"\n", b"\x03"])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("PULL THE ADAPTER USB CABLE", out)
+
+    def test_refuses_bad_sa(self):
+        for sa in ("10", "127", "252", "abc"):
+            rc, out = self.tx(sa, [])
+            self.assertNotEqual(rc, 0, sa)
+            self.assertEqual(self.sets(), [], sa)
+            self.assertEqual(self.cansends(), [], sa)
+
+    def test_refuses_without_args(self):
+        rc, out = self.run_pty(["bash", str(TOOLS / "tx-test.sh")])
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.sets(), [])
+
+    def test_refuses_without_tty(self):
+        rc, out = self.run_plain(["bash", str(TOOLS / "tx-test.sh"),
+                                  "240"])
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.sets(), [])
+        self.assertEqual(self.cansends(), [])
+
+    def test_refuses_when_not_listen_only(self):
+        self.set_state("can", "normal")
+        rc, out = self.tx(240, [])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("not listen-only", out)
+        self.assertEqual(self.sets(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

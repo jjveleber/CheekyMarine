@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from outinglib import census, marks, pgndb, status  # noqa: E402
+from outinglib import census, marks, pgndb, status, txframes  # noqa: E402
 from outinglib.logread import DEFAULT_RAWDIR, LogError  # noqa: E402
 from outinglib.window import add_window_options, resolve_window  # noqa: E402
 
@@ -109,6 +109,42 @@ def run_census(args):
     return 0
 
 
+def register_frames(sub):
+    p = sub.add_parser("frames", help="transmit test frames (cansend)")
+    p.add_argument("--sa", type=int, required=True, metavar="N")
+
+
+def run_frames(args):
+    for label, frame in txframes.frames(args.sa):
+        print("%s\t%s" % (label, frame))
+    return 0
+
+
+def register_txcheck(sub):
+    p = sub.add_parser("txcheck", help="check the bus after a send")
+    p.add_argument("--log", required=True, metavar="FILE")
+    p.add_argument("--sa", type=int, required=True, metavar="N")
+    p.add_argument("--since", type=float, required=True, metavar="T")
+    p.add_argument("--baseline", required=True, metavar="FILE")
+
+
+def run_txcheck(args):
+    try:
+        text = Path(args.baseline).read_text()
+    except OSError as e:
+        raise LogError("cannot read baseline %s (%s)"
+                       % (args.baseline, e.strerror))
+    problems = txframes.txcheck(
+        Path(args.log), args.sa, args.since, status.parse_ip(text),
+        status.read_ip(args.iface))
+    for line in problems:
+        print(line)
+    if problems:
+        return 1
+    print("txcheck: ok")
+    return 0
+
+
 # name -> (register, run); a new subcommand is one line here.
 COMMANDS = {
     "status": (register_status, run_status),
@@ -116,6 +152,8 @@ COMMANDS = {
     "marks": (register_marks, run_marks),
     "keep": (register_keep, run_keep),
     "census": (register_census, run_census),
+    "frames": (register_frames, run_frames),
+    "txcheck": (register_txcheck, run_txcheck),
 }
 
 
