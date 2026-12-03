@@ -114,8 +114,8 @@ Times are rough; the analyst re-plans when something takes longer.
 
 **At the dock, engine off (about 45 minutes)**
 
-1. Electronics breaker OFF (bus unpowered; the hand-wired drop never goes onto a live bus the first time). With CapnButts on the charger and the plotter running, connect the drop to the tee chosen from the photos. Mark.
-2. Electronics breaker ON while recording, so every device sends its address claim at power-up (this is also the power cycle). Mark. Wait for the Garmin to finish booting.
+1. Electronics breaker OFF (bus unpowered; the hand-wired drop never goes onto a live bus the first time). CapnButts runs on its own battery throughout and is not affected by boat power, which only charges it; if the helm socket is on the same breaker, charging pauses until step 2 (note it for P1). With the plotter and n2kd running, connect the drop to the tee chosen from the photos. Mark.
+2. Electronics breaker ON while CapnButts records, so every bus device sends its address claim at power-up (this is the power cycle; only the boat's devices cycle, CapnButts keeps running). Mark. Wait for the Garmin to finish booting.
 3. `status`, then `census` from the mark: check A1, A2, A3, and who claimed which address. If A2 fails, breaker off and unplug.
 4. Meter the helm socket and read the Garmin's voltage (P2, engine off).
 5. Transmit test (below), if steps 1 to 3 went cleanly.
