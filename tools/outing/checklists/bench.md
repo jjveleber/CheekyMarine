@@ -1,0 +1,62 @@
+# Bench session checklist
+
+Follows the spec "First outing: live NMEA 2000 data gathering on the
+boat", section "Before the outing", step 2 (bench session). At home,
+no N2K connection. On CapnButts.
+
+## Adapter
+
+- [ ] The adapter shows up as `can0` (gs_usb).
+      `ip -details link show can0`
+- [ ] The installed unit brought it up listen-only at 250 kbit/s.
+      `python3 outing.py status` says LISTEN-ONLY, 250000 bit/s.
+- [ ] Find the termination switch or jumper. Set it OFF.
+- [ ] Wire the drop to the terminal per
+      `docs/hardware/laptop-poc-hookup.md`. Check pin labels on the
+      board against the doc. Fix the doc if they differ.
+- [ ] Capture for Task 9, real adapter, listen-only:
+      `ip -j -d -s link show can0 > can0-listen.json`
+
+## Toolkit
+
+- [ ] Toolkit copied to `~/outing` (see `README.md`).
+- [ ] Remote Control from the owner's phone over the hotspot reaches
+      the CapnButts session.
+- [ ] Checklists and the captain card printed or saved.
+
+## Virtual bus rehearsal
+
+The real can0 is in the way. Mask the unit for this boot, then make a
+vcan named can0 (real adapter unplugged).
+
+- [ ] `sudo systemctl mask --runtime cheekymarine-can0.service`
+- [ ] `sudo modprobe vcan`
+- [ ] `sudo ip link add can0 type vcan`
+- [ ] `sudo ip link set can0 up`
+- [ ] Replay the fixture (any `candump -L` log, for example the
+      plotter's `navigating.log`) in a second terminal:
+      `canplayer -l i -I navigating.log`
+- [ ] Raw log must be growing: n2kd running with `--rawlog`, or point
+      the commands at a folder with `--rawlog DIR`.
+- [ ] Every command:
+      `python3 outing.py status` (vcan: no controller state)
+      `python3 outing.py mark "bench"`
+      `python3 outing.py marks`
+      `python3 outing.py keep`
+      `python3 outing.py census --minutes 2`
+      `python3 outing.py census --since-mark "bench"`
+      `python3 outing.py values --minutes 2`
+      `python3 outing.py values --minutes 2 --ais`
+- [ ] `sudo ./tx-test.sh 240`, answered at the keyboard: five Enters.
+      Try Ctrl-C at a prompt once: it must print the restore lines.
+- [ ] `sudo ./listen-only.sh` (on vcan: "vcan: mode switch skipped").
+
+## Undo
+
+- [ ] Stop `canplayer` (Ctrl-C).
+- [ ] `sudo ip link del can0`
+- [ ] `sudo systemctl unmask --runtime cheekymarine-can0.service`
+- [ ] Plug the adapter in again; `python3 outing.py status` says
+      LISTEN-ONLY.
+- [ ] Delete bench marks from `marks.jsonl` if you do not want them in
+      the outing timeline.
