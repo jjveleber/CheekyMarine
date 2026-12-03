@@ -4,3 +4,4 @@ marks.jsonl
 tx-test-*.log
 findings.md
 tx-test-*.json
+can0-listen.json

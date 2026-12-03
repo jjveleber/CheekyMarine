@@ -58,21 +58,28 @@ need the water.
 ## Run order
 
 Storage session (boat out of the water, engine off): follow
-`checklists/storage.md`. Marks, in order: `drop connected`,
-`breaker on`, `plotter on`, `rest start`, `battery meter`,
-then the transmit test marks, then `plotter off`.
+`checklists/storage.md`. Marks, in order: `battery meter`,
+`drop connected`, `breaker on`, `plotter on`, `rest start`,
+`socket meter`, then (transmit test, made by the script itself:
+`tx-test start`, `tx-test end`), then `plotter off`.
 Re-plan when a step runs long. A failed step moves to another visit.
 
 Outing: follow `checklists/water.md`. Marks, in order: `dock engine
-off`, `engine start`, `engine running`, `idle`, `5 kn`, `10 kn`,
-`15 kn`, `cruise`, `circle slow`, `turn cruise`, `lake union`,
-`end dock`. Use `values --since-mark X --until-mark Y` per speed step
+off`, `engine start`, `engine running`, `speed idle`, `speed 05 kn`,
+`speed 10 kn`, `speed 15 kn`, `speed cruise`, `circle slow`,
+`turn at cruise`, `lake union`, `end dock`. Make the speed marks one at
+a time, at the start of each step. No mark text may contain another
+(`--since-mark` matches the newest mark containing the text). Use `values --since-mark X --until-mark Y` per speed step
 and `census --since-mark` for devices.
 
 Transmit test: only with all preconditions in `checklists/storage.md`.
 Tell Jeremy the source address from `census --since-mark "breaker on"`
 ("suggested free address"). He runs the script. You watch, do not
-touch.
+touch. If the Garmin shows an alarm, a device drops off, error
+counters rise or the bus goes bus-off during the test, tell Jeremy to
+press Ctrl-C at the prompt (that restores listen-only). If the script
+prints PULL THE ADAPTER USB CABLE, he pulls the cable. Only then
+unplug the drop. You never run or answer the scripts yourself.
 
 ## End-of-session report
 

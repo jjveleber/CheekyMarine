@@ -43,7 +43,8 @@ Examples:
     python3 outing.py keep
     python3 outing.py census --minutes 5
     python3 outing.py census --since-mark "breaker on"
-    python3 outing.py values --since-mark "5 kn" --until-mark "10 kn"
+    python3 outing.py values --since-mark "speed 05 kn" \
+      --until-mark "speed 10 kn"
     python3 outing.py values --minutes 3 --ais
 
 Window options for `census` and `values`: `--minutes N` (default 2),

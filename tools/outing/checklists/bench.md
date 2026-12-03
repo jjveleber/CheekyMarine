@@ -15,7 +15,7 @@ no N2K connection. On CapnButts.
       `docs/hardware/laptop-poc-hookup.md`. Check pin labels on the
       board against the doc. Fix the doc if they differ.
 - [ ] Capture for Task 9, real adapter, listen-only:
-      `ip -j -d -s link show can0 > can0-listen.json`
+      `ip -j -d -s link show can0 > ~/outing/can0-listen.json`
 
 ## Toolkit
 
@@ -58,5 +58,7 @@ vcan named can0 (real adapter unplugged).
 - [ ] `sudo systemctl unmask --runtime cheekymarine-can0.service`
 - [ ] Plug the adapter in again; `python3 outing.py status` says
       LISTEN-ONLY.
+- [ ] The vcan run left `tx-test start` and `tx-test end` marks and
+      `tx-test-*.log` files in `~/outing`: delete them.
 - [ ] Delete bench marks from `marks.jsonl` if you do not want them in
       the outing timeline.

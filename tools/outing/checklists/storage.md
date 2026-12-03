@@ -32,6 +32,7 @@ drop. Photo of the Garmin device list is for the transmit test.
       off). `python3 outing.py mark "socket meter"`
 - [ ] 8. Transmit test, only if 2 to 5 went cleanly (below).
 - [ ] 9. Plotter off, breaker off, unplug the drop.
+      `python3 outing.py mark "plotter off"`
       `python3 outing.py status`
       `python3 outing.py keep`
       Leave the drop routed if it can stay.
