@@ -135,6 +135,41 @@ class ValuesTest(unittest.TestCase):
         self.assertIsNone(got)
         self.assertEqual(len(out.getvalue().splitlines()), 1)
 
+    def test_stw_knots(self):
+        data = bytes([0, 100, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+        fs = [fr(t, 128259, 1, data) for t in (0, 1)]
+        stats = values.value_stats(fs, self.db)
+        self.assertEqual(
+            stats[(128259, 1, "speedWaterReferenced")]["last"], 1.0)
+        line = values.format_values(stats)[0]
+        self.assertIn("1.9kn", line)
+
+    def test_cross_check_ignores_ais(self):
+        def ent(v, ts):
+            return {"last": v, "last_ts": ts}
+        stats = {
+            (129025, 1, "latitude"): ent(47.0, 1),
+            (129025, 1, "longitude"): ent(-122.0, 1),
+            (129026, 1, "sog"): ent(5.0, 1),
+            (129039, 7, "latitude"): ent(10.0, 5),
+            (129039, 7, "longitude"): ent(-100.0, 5),
+            (129039, 7, "sog"): ent(9.0, 5),
+        }
+        snap = {"pos": {"lat": 47.0, "lon": -122.0}, "sog": 5.0}
+        self.assertEqual(values.cross_check(stats, snap), [])
+
+    def test_long_line_keeps_quality_text(self):
+        stats = {(129025, 1, "longitude"): {
+            "count": 100, "none_count": 12, "last": -122.44438,
+            "last_ts": 1, "min": -122.99999, "max": -122.00001,
+            "hz": 10.0, "gaps": 12, "max_gap": 123.0}}
+        lines = values.format_values(stats)
+        self.assertTrue(len(lines) > 1)
+        text = "\n".join(lines)
+        self.assertIn("NA 12", text)
+        self.assertIn("gaps 12 (123s)", text)
+        self.assertTrue(all(len(l) <= 72 for l in lines), lines)
+
     def test_width(self):
         lines = values.format_values(self.stats)
         stats = values.value_stats(load(GARMIN), self.db)

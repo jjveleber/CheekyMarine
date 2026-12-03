@@ -102,7 +102,11 @@ def n2kd_snapshot(n2kd, slice_log, pgns):
     if not n2kd.is_file():
         print("n2kd not found: %s" % n2kd)
         return None
-    out = tempfile.TemporaryFile()
+    with tempfile.TemporaryFile() as out:
+        return _run_n2kd(n2kd, slice_log, pgns, out)
+
+
+def _run_n2kd(n2kd, slice_log, pgns, out):
     try:
         r = subprocess.run(
             [str(n2kd), "--replay", str(slice_log), "--stdout",
@@ -134,8 +138,9 @@ def n2kd_snapshot(n2kd, slice_log, pgns):
 
 def _newest(stats, field):
     best = None
-    for (_, _, f), e in stats.items():
-        if f == field and e["last_ts"] is not None and (
+    for (pgn, _, f), e in stats.items():
+        if pgn not in AIS_PGNS and f == field and (
+                e["last_ts"] is not None) and (
                 best is None or e["last_ts"] > best[0]):
             best = (e["last_ts"], e["last"])
     return None if best is None else best[1]
@@ -192,7 +197,7 @@ def _show(field, v):
     if field in ("latitude", "longitude"):
         return _num(v, 5), ""
     if field in ("sog", "speedWaterReferenced"):
-        return _num(v * (_KN if field == "sog" else 1), 1), "kn"
+        return _num(v * _KN, 1), "kn"
     if field in ("cog", "heading"):
         return _num(v * _DEG % 360, 0), "deg"
     if field == "depth":
@@ -228,11 +233,15 @@ def format_values(stats):
                 hi, _ = _show(field, e["max"])
                 body += " (%s..%s)" % (lo, hi)
         line = "%-9s s%-3d %s %.1fHz" % (label, src, body, e["hz"])
+        tail = ""
         if e["none_count"]:
-            line += " NA %d" % e["none_count"]
+            tail += " NA %d" % e["none_count"]
         if e["gaps"]:
-            line += " gaps %d (%.0fs)" % (e["gaps"], e["max_gap"])
-        out.append(line[:72])
+            tail += " gaps %d (%.0fs)" % (e["gaps"], e["max_gap"])
+        if len(line + tail) <= 72:
+            out.append(line + tail)
+        else:  # keep the quality text, move it to its own line
+            out += [line[:72], ("    " + tail.strip())[:72]]
     return out
 
 
