@@ -32,8 +32,7 @@ def _in_ranges(pgn):
 
 
 def _text(raw):
-    return raw.decode("ascii", errors="replace").rstrip(
-        "\x00\xff \t@").replace("�", "")
+    return raw.rstrip(b"\x00\xff \t@").decode("ascii", errors="replace")
 
 
 class PgnDb:

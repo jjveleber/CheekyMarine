@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from outinglib.pgndb import PgnDb, decode_name
+from outinglib.pgndb import PgnDb, _text, decode_name
 
 CANBOAT = (Path(__file__).resolve().parents[3]
            / "third_party/canboat/canboat.json")
@@ -13,6 +13,18 @@ def product_info():
     return (int(2100).to_bytes(2, "little") + (1234).to_bytes(2, "little")
             + s("TEST MODEL") + s("1.0") + s("A") + s("X1")
             + bytes([1, 2]))
+
+
+class TextTest(unittest.TestCase):
+    def test_padding_mixes(self):
+        self.assertEqual(_text(b"ABC\x00\xff\xff"), "ABC")
+        self.assertEqual(_text(b"ABC  \xff\xff"), "ABC")
+        self.assertEqual(_text(b"AB@\xff"), "AB")
+        self.assertEqual(_text(b"AB@ \x00\xff"), "AB")
+
+    def test_non_ascii_marked(self):
+        self.assertEqual(_text(b"Garm\xe9"), "Garm\ufffd")
+        self.assertEqual(_text(b"A\xffB"), "A\ufffdB")
 
 
 class PgnDbTest(unittest.TestCase):
