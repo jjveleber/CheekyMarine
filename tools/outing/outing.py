@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Outing toolkit: read n2kd raw logs on the boat laptop (stdlib only).
+
+Add a subcommand: write `register_X(sub)` and `run_X(args)` here (or in
+outinglib), then add one line to COMMANDS. Subcommands that take a time
+window call `add_window_options(parser)`.
+"""
+import argparse
+import shutil
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from outinglib import marks, status  # noqa: E402
+from outinglib.logread import DEFAULT_RAWDIR, LogError  # noqa: E402
+
+
+def add_window_options(p):
+    """Shared by every command that selects a time window."""
+    p.add_argument("--from", dest="start", metavar="TIME_OR_MARK",
+                   help="window start (time, or mark text, or 'last')")
+    p.add_argument("--to", dest="end", metavar="TIME_OR_MARK",
+                   help="window end")
+    p.add_argument("--last", metavar="DURATION",
+                   help="window is the last DURATION, e.g. 10m")
+
+
+def hms(t):
+    return time.strftime("%H:%M:%S", time.localtime(t))
+
+
+def register_status(sub):
+    sub.add_parser("status", help="interface and recording health")
+
+
+def run_status(args):
+    for line in status.report(args.rawlog, args.iface):
+        print(line)
+    return 0
+
+
+def register_mark(sub):
+    p = sub.add_parser("mark", help="add a timestamped mark")
+    p.add_argument("text", nargs="+")
+
+
+def run_mark(args):
+    m = marks.add(args.marks, " ".join(args.text))
+    print("mark %s %s" % (hms(m["t"]), m["text"]))
+    return 0
+
+
+def register_marks(sub):
+    sub.add_parser("marks", help="list marks, newest last")
+
+
+def run_marks(args):
+    for m in sorted(marks.load(args.marks), key=lambda m: m["t"]):
+        print("%s %s" % (hms(m["t"]), m["text"]))
+    return 0
+
+
+def register_keep(sub):
+    p = sub.add_parser("keep", help="copy closed raw logs aside")
+    p.add_argument("--to", dest="keep_dir", metavar="DIR",
+                   default=str(HERE / "keep"))
+
+
+def run_keep(args):
+    files = status.require_files(args.rawlog)[:-1]
+    dest = Path(args.keep_dir)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        count = size = 0
+        for p in files:
+            target = dest / p.name
+            if not target.exists():
+                shutil.copy2(p, target)
+                count += 1
+                size += p.stat().st_size
+    except OSError as e:
+        raise LogError("keep failed: %s" % e)
+    print("copied %d files, %.1f MB to %s" % (count, size / 1e6, dest))
+    return 0
+
+
+# name -> (register, run); a new subcommand is one line here.
+COMMANDS = {
+    "status": (register_status, run_status),
+    "mark": (register_mark, run_mark),
+    "marks": (register_marks, run_marks),
+    "keep": (register_keep, run_keep),
+}
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="outing.py")
+    p.add_argument("--rawlog", default=str(DEFAULT_RAWDIR), metavar="DIR")
+    p.add_argument("--iface", default="can0", metavar="IFACE")
+    p.add_argument("--marks", default=str(HERE / "marks.jsonl"),
+                   metavar="FILE")
+    p.add_argument("--pgns", metavar="PATH", help="canboat.json path")
+    sub = p.add_subparsers(dest="command", required=True)
+    for register, _ in COMMANDS.values():
+        register(sub)
+    return p
+
+
+def main(argv):
+    args = build_parser().parse_args(argv)
+    try:
+        return COMMANDS[args.command][1](args)
+    except LogError as e:
+        print(e)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
