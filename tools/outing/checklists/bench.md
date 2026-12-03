@@ -36,8 +36,10 @@ vcan named can0 (real adapter unplugged).
 - [ ] Replay the fixture (any `candump -L` log, for example the
       plotter's `navigating.log`) in a second terminal:
       `canplayer -l i -I navigating.log`
-- [ ] Raw log must be growing: n2kd running with `--rawlog`, or point
-      the commands at a folder with `--rawlog DIR`.
+- [ ] Raw log must be growing: n2kd running and recording to its
+      default raw log dir (`sudo ./tx-test.sh` reads that dir). For
+      another folder, give the commands `--rawlog DIR` and run the
+      test as `sudo OUTING_RAWLOG=DIR ./tx-test.sh 240`.
 - [ ] Every command:
       `python3 outing.py status` (vcan: no controller state)
       `python3 outing.py mark "bench"`

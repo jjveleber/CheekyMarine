@@ -22,15 +22,14 @@ Jenny captains. Plotter stays full screen.
 ## Lake Washington (about 1.5 hours)
 
 - [ ] 3. Speed steps, straight line, about 2 minutes each. Make the
-      marks one at a time, at the start of each step, then check rates, dropouts, depth, SOG vs the
-      captain's speed:
+      marks one at a time, at the start of each step, then check
+      rates, dropouts, depth, SOG vs the captain's speed:
       `python3 outing.py mark "speed idle"`
       `python3 outing.py mark "speed 05 kn"`
       `python3 outing.py mark "speed 10 kn"`
       `python3 outing.py mark "speed 15 kn"`
       `python3 outing.py mark "speed cruise"` (21 to 23 kn)
-      `python3 outing.py values --since-mark "speed 05 kn"`
-      `--until-mark "speed 10 kn"` (add to the same command)
+      `python3 outing.py values --since-mark "speed 05 kn" --until-mark "speed 10 kn"`
       (same pattern for each step)
 - [ ] 4. Turns: one slow full circle, one turn at cruise.
       `python3 outing.py mark "circle slow"`

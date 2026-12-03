@@ -165,12 +165,12 @@ Steps:
 1. Start a separate `candump -L` recording of everything for the test.
 2. Choose a free address from the census (one no device used during the power cycle).
 3. Switch `can0` from listen-only to normal mode (down, `listen-only off`, up). n2kd reopens by itself. Check the error counters are still zero for 10 s with nothing sent.
-4. Send one ISO address claim (PGN 60928) from the chosen address, using the same NAME n2kd's `--claim` builds (unique number 0x0C4EE). Wait 1 s. If any device claims the same address or the error counters move: go to step 7.
+4. Send one ISO address claim (PGN 60928) from the chosen address, using the same NAME n2kd's `--claim` builds (unique number 0x0C4EE). Wait 1 s. If any device claims the same address or the error counters move: go to step 6.
 5. Send one ISO request (PGN 59904) to all devices for Product Information (126996). Wait 3 s. Then one request for Configuration Information (126998). Wait 3 s. Then one request for address claims (60928), to get NAMEs from devices that stayed powered through the power cycle. Wait 3 s.
-6. `census` from the test mark: which devices answered, decoded product info.
-7. `listen-only`: back to listen-only, check `status` says LISTEN-ONLY. Mark.
+6. `listen-only`: back to listen-only, check `status` says LISTEN-ONLY.
+7. `census` from the test mark (now in listen-only): which devices answered, decoded product info. Mark.
 
-Abort at any step, straight to step 7: any Garmin alarm, any existing device dropping off the Garmin's list, any error counter rising, bus-off, anything the owner does not like. If step 7 itself fails or is slow, pull the adapter's USB cable.
+Abort at any step, straight to step 6: any Garmin alarm, any existing device dropping off the Garmin's list, any error counter rising, bus-off, anything the owner does not like. If step 6 itself fails or is slow, pull the adapter's USB cable.
 
 The frame bytes are generated before the outing from n2kd's own code (`AddressClaim.cpp`) or checked against it, and rehearsed on a virtual bus at the bench session.
 

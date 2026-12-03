@@ -64,7 +64,13 @@ Notes:
   close during the outing if bus load is high.
 - Options before the command: `--rawlog DIR`, `--iface IFACE`,
   `--marks FILE`, `--pgns PATH`.
-- Any problem with the raw log or n2kd prints one line and exits 2.
+- Any problem with the raw log prints one line and exits 2. An n2kd
+  problem prints one line and does not change the exit status:
+  `values` skips the cross-check, `status` shows n2kd not active.
+- `census` rates and load cover the part of the window that has data.
+- `values` counts silence over 2 s as a gap, also at the start and the
+  end of the window ("stale Ns" when a value stopped before the end),
+  and lists key PGNs with no frames as "missing".
 
 `frames` and `txcheck` are helpers that `tx-test.sh` calls. Do not run
 them by hand.
@@ -79,11 +85,14 @@ never runs them and never answers their prompts.
   cable.` (then pull it).
 - `sudo ./tx-test.sh 240`: the controlled transmit test. The number is
   our source address (128 to 251), taken from the census suggestion.
-  Five prompts: mode switch, claim, then three requests. Every send
-  needs its own Enter at the Dell keyboard; typed-ahead Enters are
-  discarded. Ctrl-C, a closed terminal or any failed check restores
-  listen-only. If the restore fails it prints "LISTEN-ONLY RESTORE FAILED. PULL THE ADAPTER USB CABLE NOW." Pull
-  the adapter USB cable.
+  Refuses to start without sudo. Five prompts: mode switch, claim,
+  then three requests. Every send needs its own Enter at the Dell
+  keyboard; typed-ahead Enters are discarded. Ctrl-C, a closed
+  terminal or any failed check restores listen-only. At the end it
+  restores listen-only first, then prints a census of the test window,
+  then `tx-test done`. If the restore fails it prints "LISTEN-ONLY
+  RESTORE FAILED. PULL THE ADAPTER USB CABLE NOW." as its last line
+  and stops: pull the adapter USB cable.
 
 ## Where files go
 
@@ -92,7 +101,8 @@ All next to the scripts in `~/outing`, all git-ignored:
 - `marks.jsonl`: the marks
 - `keep/`: copies of closed raw logs
 - `tx-test-<epoch>.log` and `tx-test-<epoch>-baseline.json`: transmit
-  test recording and counters. Root-owned because of sudo.
+  test recording and counters. Owned by the user who ran sudo (the
+  script gives them back), like `marks.jsonl`.
 - `findings.md`: the analyst's running list
 
 The raw logs themselves are n2kd's, in `/var/lib/cheekymarine/rawlog`

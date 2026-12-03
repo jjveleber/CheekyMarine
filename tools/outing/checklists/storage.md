@@ -51,7 +51,8 @@ found a free address; no alarms on the Garmin; Jeremy says go.
 - [ ] Five prompts, each needs its own Enter at the Dell keyboard:
       mode switch, claim, request product info, request configuration
       info, request address claims.
-- [ ] Ends with `tx-test done`. Then `python3 outing.py status` must
+- [ ] At the end it restores listen-only, prints a census of the
+      test, then `tx-test done`. Then `python3 outing.py status` must
       say LISTEN-ONLY.
 - [ ] Photo of the Garmin device list (after). A new or lingering entry
       for our device is OK: document it only.
@@ -61,11 +62,11 @@ the Garmin list, any error counter rising, bus-off, anything you do
 not like. The script restores listen-only itself. Closed terminal or a
 failed check does the same.
 
-If it prints "PULL THE ADAPTER USB CABLE NOW", or restore is slow: pull the adapter's USB
-cable. To restore by hand: `sudo ./listen-only.sh`.
+If it prints "PULL THE ADAPTER USB CABLE NOW", or restore is slow:
+pull the adapter's USB cable. To restore by hand: `sudo ./listen-only.sh`.
 
 Logs: `tx-test-<epoch>.log` and a baseline file next to the scripts,
-root-owned.
+owned by Jeremy (the script gives them back after sudo).
 
 ## Photos
 
