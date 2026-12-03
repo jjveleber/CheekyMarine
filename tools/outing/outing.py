@@ -15,18 +15,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from outinglib import marks, status  # noqa: E402
+from outinglib import census, marks, pgndb, status  # noqa: E402
 from outinglib.logread import DEFAULT_RAWDIR, LogError  # noqa: E402
-
-
-def add_window_options(p):
-    """Shared by every command that selects a time window."""
-    p.add_argument("--from", dest="start", metavar="TIME_OR_MARK",
-                   help="window start (time, or mark text, or 'last')")
-    p.add_argument("--to", dest="end", metavar="TIME_OR_MARK",
-                   help="window end")
-    p.add_argument("--last", metavar="DURATION",
-                   help="window is the last DURATION, e.g. 10m")
+from outinglib.window import add_window_options, resolve_window  # noqa: E402
 
 
 def hms(t):
@@ -104,12 +95,27 @@ def run_keep(args):
     return 0
 
 
+def register_census(sub):
+    add_window_options(sub.add_parser(
+        "census", help="devices on the bus and what they send"))
+
+
+def run_census(args):
+    db = pgndb.PgnDb.load(pgndb.find_pgns(args.pgns))
+    frames, start, end = resolve_window(args)
+    for line in census.format_census(
+            census.census(frames, db, (start, end)), db):
+        print(line)
+    return 0
+
+
 # name -> (register, run); a new subcommand is one line here.
 COMMANDS = {
     "status": (register_status, run_status),
     "mark": (register_mark, run_mark),
     "marks": (register_marks, run_marks),
     "keep": (register_keep, run_keep),
+    "census": (register_census, run_census),
 }
 
 
