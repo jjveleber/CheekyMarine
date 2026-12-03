@@ -54,7 +54,7 @@ Boat time is scarce, so the outing must learn and adjust on the water: a live Cl
 ## Constraints
 
 - **Listen-only by default.** The installed `cheekymarine-can0.service` brings `can0` up at 250 kbit/s with `listen-only on`. n2kd never transmits unless started with `--claim` (it is not). Only the transmit test leaves listen-only, and only for its duration.
-- **Recording already exists.** n2kd runs `--rawlog /var/lib/cheekymarine/rawlog`: rotating `candump -L` files, 50 MB each, 20 files kept (1 GB, oldest deleted first). A few hours at typical small-boat load is about 100 MB an hour, so it fits; the toolkit checks the cap and free disk at the dock.
+- **Recording already exists.** n2kd runs `--rawlog /var/lib/cheekymarine/rawlog`: rotating `candump -L` files, 50 MB each, 20 files kept (1 GB, oldest deleted first). A few hours at typical small-boat load is about 100 MB an hour, so it fits; the toolkit checks the cap and free disk in storage and again at the dock.
 - **CapnButts gets software from releases only** (owner). The outing toolkit is scripts, not an install: copied into a folder in the owner's home and run from there. It uses only what is already on CapnButts: Python 3 (standard library), `can-utils`, `ip`, and the installed n2kd binary, and the PGN database the installer points n2kd at, `/opt/cheekymarine/current/n2kd/usr/share/cheekymarine/canboat.json`.
 - **Hardware:** DSD TECH SH-C30G (gs_usb, isolated, termination OFF) on a cut 2 m Micro-C drop, wired per `docs/hardware/laptop-poc-hookup.md`. That doc is on the unmerged draft PR #49 (branch `worktree-hardware`) and was written before the parts arrived: the bench session checks it against the real board, and it is fixed and merged before the outing.
 - **Root.** Changing `can0` mode needs sudo, which the Claude session cannot type. The owner runs anything that needs root himself, in a terminal on the Dell (owner, 2026-12-03). No sudoers changes. The Dell has two USB-C ports: port 1 power, port 2 the adapter.
@@ -108,41 +108,54 @@ The analyst checks each assumption as soon as the data allows and says which hel
 
 Anything not on the list that surprises the owner or the analyst: mark it, record what the Garmin shows at that moment, keep going. Investigation happens at home.
 
-## Run of the outing
+## Storage session (before the outing)
+
+The boat sits in storage, a drive away (owner, 2026-12-03). Everything that needs the bus but not the water happens there, engine off, so water time goes only to what needs the water. The owner can return as often as needed, so anything that fails or runs out of time here simply moves to another visit. It can be the same visit as the backbone photos once the bench session is done, if the photos show a free port on the spot. Internet is the phone hotspot, and the CapnButts session runs live as on the water.
 
 Times are rough; the analyst re-plans when something takes longer.
 
-**At the dock, engine off (about 45 minutes)**
+1. Meter the boat battery first. If it is low, note it: a weak battery can make devices misbehave and skews P2.
+2. Electronics breaker OFF (bus unpowered; the hand-wired drop never goes onto a live bus the first time). CapnButts runs on its own battery throughout and is not affected by boat power, which only charges it; if the helm socket is on the same breaker, charging pauses until step 3. With the plotter and n2kd running, connect the drop to the tee chosen from the photos. Mark.
+3. Electronics breaker ON while CapnButts records, so every bus device sends its address claim at power-up (this is the power cycle; only the boat's devices cycle, CapnButts keeps running). Mark. Wait for the Garmin to finish booting.
+4. `status`, then `census` from the mark: check A1, A2, A3, and who claimed which address. If A2 fails, breaker off and unplug.
+5. Run the bus for about 15 minutes at rest: census of everything that sends without motion (GPS fix at rest, depth on a trailer reads nothing or garbage, which is expected). A4, A6, A8, A11, A12 can be checked here; A5, A7, A9, A10 need the water.
+6. Meter the helm socket and read the Garmin's voltage (P2, engine off).
+7. Transmit test (below), if steps 2 to 4 went cleanly.
+8. Breaker off, unplug the drop, `status`. Leave the drop routed if it can stay on the boat.
 
-1. Electronics breaker OFF (bus unpowered; the hand-wired drop never goes onto a live bus the first time). CapnButts runs on its own battery throughout and is not affected by boat power, which only charges it; if the helm socket is on the same breaker, charging pauses until step 2 (note it for P1). With the plotter and n2kd running, connect the drop to the tee chosen from the photos. Mark.
-2. Electronics breaker ON while CapnButts records, so every bus device sends its address claim at power-up (this is the power cycle; only the boat's devices cycle, CapnButts keeps running). Mark. Wait for the Garmin to finish booting.
-3. `status`, then `census` from the mark: check A1, A2, A3, and who claimed which address. If A2 fails, breaker off and unplug.
-4. Meter the helm socket and read the Garmin's voltage (P2, engine off).
-5. Transmit test (below), if steps 1 to 3 went cleanly.
-6. Start the engine with the meter on the socket if a hand is free (P3). Mark. Read the Garmin voltage and meter again (P2, engine running). `census 2` with the engine running (engine data may appear).
+**Between the storage session and the outing (at home)**
+
+- CapnButts reports over Remote Control. The home session updates the assumptions table with what held and failed, adds what the census found (devices, PGNs, sources), and adjusts the toolkit and the water plan. Only the water-only questions stay open for the outing.
+
+## Run of the outing
+
+**At the dock (about 15 minutes)**
+
+1. Connect the drop (the wiring is proven by now, so the bus may be on). `status` and `census 2`: same sources as in storage?
+2. Meter the socket and read the Garmin's voltage with the engine off, then start the engine with the meter on the socket if a hand is free (P3). Mark. Read both again with the engine running (P2). `census 2` with the engine running (engine data may appear).
 
 **Underway, Lake Washington (about 1.5 hours)**
 
-7. Speed steps on a straight line, about 2 minutes each, with a mark at each: idle, about 5 kn, 10 kn, 15 kn, cruise (21 to 23 kn). `values` from each mark: rates, dropouts, depth at speed, SOG vs captain's speed.
-8. Turns: one slow full circle and one turn at cruise, marked. Heading vs COG.
-9. Watch the plotter at cruise: lag, jumps, the boat icon on the chart (A10, N6).
-10. At any point, a surprise gets a mark and goes on the list.
+3. Speed steps on a straight line, about 2 minutes each, with a mark at each: idle, about 5 kn, 10 kn, 15 kn, cruise (21 to 23 kn). `values` from each mark: rates, dropouts, depth at speed, SOG vs captain's speed.
+4. Turns: one slow full circle and one turn at cruise, marked. Heading vs COG.
+5. Watch the plotter at cruise: lag, jumps, the boat icon on the chart (A10, N6).
+6. At any point, a surprise gets a mark and goes on the list.
 
 **Lake Union (about 30 minutes)**
 
-11. Slow run past marinas and moored commercial vessels. `values` for AIS (A7): target count, MMSIs, message types, how the plotter shows them.
-12. If time is left: C1 photos.
+7. Slow run past marinas and moored commercial vessels. `values` for AIS (A7): target count, MMSIs, message types, how the plotter shows them.
+8. If time is left: C1 photos.
 
 **Back at the dock**
 
-13. P1 reading: Dell battery level and charge state now vs at the start, any charger warning.
-14. `status` one last time; note the raw log files that cover the outing. Disconnect the drop (ignition off).
+9. P1 reading: Dell battery level and charge state now vs at the start, any charger warning.
+10. `status` one last time; note the raw log files that cover the outing. Disconnect the drop (ignition off).
 
 ## Transmit test
 
 Purpose: learn whether our frames are accepted by the boat's bus and get each device's product information, which listen-only cannot request.
 
-Preconditions (all of them): at the dock, engine off; A1 and A2 held; the census found a free source address; no alarms on the Garmin; the owner says go.
+Preconditions (all of them): in the storage session, engine off; A1 and A2 held; the census found a free source address; no alarms on the Garmin; the owner says go.
 
 The owner runs the script in a terminal on the Dell. Before each send it shows what it will send and waits for Enter at the Dell keyboard. The owner keeps a hand near the adapter's USB cable. Before step 1 and after step 7, photograph the Garmin's device list (owner, 2026-12-03: a new or lingering entry for our device is acceptable and only documented; how to clear one is a home task).
 
@@ -180,6 +193,7 @@ A short card for Jenny, agreed at the dock:
    - Remote Control from the owner's phone over the hotspot reaches the CapnButts session.
    - Print or save the checklist and the captain's card.
 3. **Charge** the Dell and the phone; pack the multimeter, the USB-C cables, the adapter and drop.
+4. **Storage session** (above), then the home review.
 
 ## After the outing
 
@@ -190,12 +204,12 @@ A short card for Jenny, agreed at the dock:
 
 ## Schedule and build order
 
-The outing is within a week of 2026-12-03 (owner). Build in this order and stop where time runs out; each step is useful on its own:
+The outing is within a week of 2026-12-03 (owner); the storage session comes before it. Build in the order the sessions need, and stop where time runs out; each step is useful on its own:
 
-1. `status`, `mark`, the checklist and the captain's card (recording itself already works through n2kd).
+1. `status`, `mark` and the storage checklist (recording itself already works through n2kd). Enough for a first storage visit.
 2. `census`.
-3. `values`, including AIS.
-4. `tx-test` and `listen-only`, rehearsed on a virtual bus. Cut first if time is short; the outing then stays listen-only.
+3. `tx-test` and `listen-only`, rehearsed on a virtual bus. If not ready for the first storage visit, the test waits for a later one (storage visits are cheap).
+4. `values`, including AIS, the water checklist and the captain's card. Needed for the outing only.
 
 The backbone photos come first: if they show no free port, a tee is ordered the same day.
 
@@ -204,6 +218,7 @@ The backbone photos come first: if they show no free port, a tee is ordered the 
 - `values` decodes with the installed n2kd (`n2kd --replay FILE --stdout --speed 0` over a slice of the raw log) for the PGNs n2kd already handles, and with a small independent Python decoder (from `canboat.json`, fast packets included) for the key ones: position, COG/SOG, heading, depth, AIS position reports. Where both decode the same frames, a mismatch is itself a finding.
 - Product information (126996) and address claims (60928) are decoded in Python only; n2kd does not handle them.
 - The drop is connected with the bus unpowered, and switching the bus on doubles as the power cycle.
+- The storage session takes over everything that does not need the water: power cycle, rest census, transmit test, engine-off voltage. Engine-running checks stay for the outing (no engine runs in storage).
 - The 60928 request is part of the planned transmit test.
 
 ## Left to the builder
