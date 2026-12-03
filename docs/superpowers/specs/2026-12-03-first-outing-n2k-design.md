@@ -12,7 +12,7 @@ Boat time is scarce, so the outing must learn and adjust on the water: a live Cl
 
 - One outing of a few hours. Lake Washington, then Lake Union (more chance of AIS targets there).
 - Jenny captains. Various speeds, cruise about 21 to 23 kn, not 26.
-- The owner runs the electronics: CapnButts, the adapter, a multimeter, his phone.
+- The owner runs the electronics: CapnButts, the adapter, a multimeter, their phone.
 - Internet: the owner's phone hotspot.
 - The owner photographs the backbone in storage before the outing; the connection plan comes from those photos.
 
@@ -57,13 +57,13 @@ Boat time is scarce, so the outing must learn and adjust on the water: a live Cl
 - **Recording already exists.** n2kd runs `--rawlog /var/lib/cheekymarine/rawlog`: rotating `candump -L` files, 50 MB each, 20 files kept (1 GB, oldest deleted first). A few hours at typical small-boat load is about 100 MB an hour, so it fits; the toolkit checks the cap and free disk in storage and again at the dock.
 - **CapnButts gets software from releases only** (owner). The outing toolkit is scripts, not an install: copied into a folder in the owner's home and run from there. It uses only what is already on CapnButts: Python 3 (standard library), `can-utils`, `ip`, and the installed n2kd binary, and the PGN database the installer points n2kd at, `/opt/cheekymarine/current/n2kd/usr/share/cheekymarine/canboat.json`.
 - **Hardware:** DSD TECH SH-C30G (gs_usb, isolated, termination OFF) on a cut 2 m Micro-C drop, wired per `docs/hardware/laptop-poc-hookup.md`. That doc is on the unmerged draft PR #49 (branch `worktree-hardware`) and was written before the parts arrived: the bench session checks it against the real board, and it is fixed and merged before the outing.
-- **Root.** Changing `can0` mode needs sudo, which the Claude session cannot type. The owner runs anything that needs root himself, in a terminal on the Dell (owner, 2026-12-03). No sudoers changes. The Dell has two USB-C ports: port 1 power, port 2 the adapter.
+- **Root.** Changing `can0` mode needs sudo, which the Claude session cannot type. The owner runs anything that needs root themselves, in a terminal on the Dell (owner, 2026-12-03). No sudoers changes. The Dell has two USB-C ports: port 1 power, port 2 the adapter.
 - **Private data stays private.** Recordings hold the boat's track, its MMSI and device serial numbers. They stay on CapnButts; nothing raw goes to the public repo or any public host.
 - **No GPL** in anything we add.
 
 ## Approaches
 
-- **A. Claude on CapnButts, at the helm (chosen by the owner).** Claude Code runs on the Dell, next to `can0` and the recordings. The owner talks to it from his phone through Remote Control while the plotter stays full screen on the Dell. Only text crosses the hotspot; if the signal drops, recording goes on and analysis resumes later.
+- **A. Claude on CapnButts, at the helm (chosen by the owner).** Claude Code runs on the Dell, next to `can0` and the recordings. The owner talks to it from their phone through Remote Control while the plotter stays full screen on the Dell. Only text crosses the hotspot; if the signal drops, recording goes on and analysis resumes later.
 - **B. Stream to the home dev box.** Chunks pushed over the hotspot for analysis at home. Rejected: drops data on a weak signal, needs home reachable, costs hotspot data.
 - **C. Record only, analyze at home.** Rejected: gives up learning and adjusting on the water, which is the point.
 
@@ -82,7 +82,7 @@ Lives in the repo (path is the builder's call, for example `tools/outing/`), cop
 - **census [minutes]:** reads the last N minutes of the raw log (default 2). Per source address: PGNs with names from `canboat.json`, frames per second, fast-packet or single. Bus load estimate. Highlights: PGNs n2kd uses and whether each is present, sources that sent an address claim (60928) and their decoded NAME, PGNs unknown to `canboat.json`, proprietary PGNs.
 - **values [minutes]:** decoded values for the PGNs n2kd uses (position, COG/SOG, heading, depth, speed through water, time, AIS, battery), per source: latest, min, max, rate, gaps longer than 2 s, "not available" counts.
 - **mark "text":** writes a timestamped note (wall clock, same clock as the raw log) to a marks file. Every phase change, speed step, turn, odd event gets a mark. The census and values commands can take a mark as the start of their window.
-- **tx-test:** the transmit test script. The owner runs it himself in a terminal on the Dell (it needs sudo); it waits for him to press Enter at the Dell keyboard before each send. The Claude session never runs it and never answers its prompts (see Transmit test).
+- **tx-test:** the transmit test script. The owner runs it themselves in a terminal on the Dell (it needs sudo); it waits for them to press Enter at the Dell keyboard before each send. The Claude session never runs it and never answers its prompts (see Transmit test).
 - **listen-only:** one command (sudo, owner at the Dell) that puts `can0` back to listen-only from any state. Printed on the checklist too. The faster stop is physical: pulling the adapter's USB cable ends any sending at once.
 
 Output is short plain text sized for a phone screen; the analyst summarizes it for the owner rather than pasting it whole.
