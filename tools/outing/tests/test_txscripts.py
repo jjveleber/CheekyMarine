@@ -267,6 +267,46 @@ class TxTestTest(ScriptCase):
         self.assertEqual(self.cansends(), [])
         self.assert_restored()
 
+    def test_eof_with_hup_ignored_restores(self):
+        # nohup case: HUP cannot be trapped; stdin dies during a wait
+        # while output still works (redirected). The drain must not
+        # spin on EOF: the prompt read sees it and restore runs.
+        out_file = self.tmp / "out.txt"
+        pid, fd = pty.fork()
+        if pid == 0:
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            os.chdir(TOOLS)
+            os.execvpe("bash", ["bash", "-c", 'exec bash "$0" 240 >"$1" '
+                                '2>&1', str(TOOLS / "tx-test.sh"),
+                                str(out_file)], self.env)
+        status = None
+        try:
+            deadline = time.time() + LIMIT
+            while PROMPT not in (out_file.read_text()
+                                 if out_file.exists() else ""):
+                self.assertLess(time.time(), deadline, "no prompt")
+                time.sleep(0.05)
+            os.write(fd, b"\n")
+            os.close(fd)
+            fd = None
+            while time.time() < deadline:
+                wpid, status = os.waitpid(pid, os.WNOHANG)
+                if wpid:
+                    pid = None
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("script spins after the terminal died")
+        finally:
+            if pid:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            if fd is not None:
+                os.close(fd)
+        self.assertNotEqual(os.waitstatus_to_exitcode(status), 0)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
     def test_hangup_after_claim_restores(self):
         rc, out = self.tx(240, [b"\n", b"\n", HANGUP])
         self.assertEqual(rc, 129)

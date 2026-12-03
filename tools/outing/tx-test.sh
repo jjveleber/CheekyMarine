@@ -79,7 +79,7 @@ trap 'restore; exit 129' HUP
 confirm() {  # confirm DESCRIPTION [CANSEND LINE]
   # Drop typeahead (double Enter, Enter during a wait): each send needs
   # its own keypress at this prompt.
-  while read -r -t 0; do read -r -t 0.1 -n 1024 _ || true; done
+  while read -r -t 0; do read -r -t 0.1 -n 1024 _ || break; done
   echo
   echo "Next: $1"
   [ -z "${2:-}" ] || echo "  cansend $IFACE $2"
