@@ -1,4 +1,6 @@
 """Time window selection shared by commands that read the raw logs."""
+import time
+
 from . import marks
 from .logread import LogError, latest_ts, read_window
 from .status import require_files
@@ -38,6 +40,11 @@ def resolve_window(args):
     else:
         start = end - 60 * (2 if args.minutes is None else args.minutes)
     if start > end:
+        if args.since_mark and not args.until_mark:
+            raise LogError("no frames since mark '%s' (newest frame %s)"
+                           % (args.since_mark,
+                              time.strftime("%H:%M:%S",
+                                            time.localtime(end))))
         raise LogError("window is empty: start is after end")
     frames, _ = read_window(files, start, end)
     if not frames:

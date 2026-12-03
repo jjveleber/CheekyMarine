@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
-# Test shim: never real sudo. Run the command (also a shim) as is.
+# Test shim: never real sudo. Run the command (also a shim) as is;
+# `-u USER --` is logged and dropped.
 echo "sudo $*" >> "${SHIM_DIR:?}/sudo.log"
+if [ "${1:-}" = -u ]; then shift 2; fi
+if [ "${1:-}" = -- ]; then shift; fi
 exec "$@"

@@ -2,7 +2,8 @@
 # Controlled first transmit onto the boat bus. Run by hand, from a
 # terminal, with sudo: sudo ./tx-test.sh 240
 # Every send waits for Enter. Any abort puts the interface back to
-# listen-only. Env: IFACE (default can0).
+# listen-only. Env: IFACE (default can0). Needs root; the outing.py
+# steps run as the user who ran sudo, so their files stay theirs.
 # Test hooks: TX_DIR (log dir), TX_WAIT_* (seconds), OUTING_RAWLOG,
 # OUTING_MARKS.
 set -euo pipefail
@@ -15,7 +16,11 @@ WAIT_NORMAL="${TX_WAIT_NORMAL:-10}"
 WAIT_CLAIM="${TX_WAIT_CLAIM:-1}"
 WAIT_REQUEST="${TX_WAIT_REQUEST:-3}"
 
-OUT=(python3 "$HERE/outing.py" --iface "$IFACE")
+AS_USER=()
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+  AS_USER=(sudo -u "$SUDO_USER" --)
+fi
+OUT=("${AS_USER[@]}" python3 "$HERE/outing.py" --iface "$IFACE")
 [ -z "${OUTING_RAWLOG:-}" ] || OUT+=(--rawlog "$OUTING_RAWLOG")
 [ -z "${OUTING_MARKS:-}" ] || OUT+=(--marks "$OUTING_MARKS")
 
@@ -29,6 +34,7 @@ case "$SA" in
 esac
 { [ "$SA" -ge 128 ] && [ "$SA" -le 251 ]; } \
   || die "refused: SA must be from 128 to 251"
+[ "$(id -u)" = 0 ] || die "refused: run as root: sudo ./tx-test.sh $SA"
 
 details=$(ip -d link show "$IFACE") || die "refused: no interface $IFACE"
 case "$details" in *vcan*) VCAN=1 ;; *) VCAN=0 ;; esac
@@ -53,15 +59,16 @@ restore() {
   trap '' INT TERM HUP
   echo
   echo "Restoring listen-only on $IFACE"
-  if ! "$HERE/listen-only.sh"; then
-    echo "!!! LISTEN-ONLY RESTORE FAILED. PULL THE ADAPTER USB CABLE NOW."
-    RESTORE_FAILED=1
-  fi
+  "$HERE/listen-only.sh" || RESTORE_FAILED=1
   if [ -n "$CANDUMP_PID" ]; then
     kill "$CANDUMP_PID" 2>/dev/null || true
     wait "$CANDUMP_PID" 2>/dev/null || true
   fi
   echo "Test log: $LOG"
+  # Last on screen: nothing may print after this.
+  if [ "$RESTORE_FAILED" = 1 ]; then
+    echo "!!! LISTEN-ONLY RESTORE FAILED. PULL THE ADAPTER USB CABLE NOW."
+  fi
 }
 RESTORE_FAILED=0
 
@@ -98,13 +105,14 @@ CANDUMP_PID=$!
 sleep 0.5
 kill -0 "$CANDUMP_PID" 2>/dev/null || die "candump did not start"
 ip -j -d -s link show "$IFACE" > "$BASELINE"
+[ ${#AS_USER[@]} = 0 ] || chown "$SUDO_USER": "$LOG" "$BASELINE"
 
 confirm "switch $IFACE to normal mode (can transmit and ack)"
 SINCE=$(date +%s.%N)
 if [ "$VCAN" = 0 ]; then
-  sudo ip link set "$IFACE" down
-  sudo ip link set "$IFACE" type can bitrate 250000 listen-only off
-  sudo ip link set "$IFACE" up
+  ip link set "$IFACE" down
+  ip link set "$IFACE" type can bitrate 250000 listen-only off
+  ip link set "$IFACE" up
 fi
 echo "Waiting $WAIT_NORMAL s, nothing sent"
 sleep "$WAIT_NORMAL"
@@ -124,10 +132,11 @@ for row in "${FRAMES[@]}"; do
   check
 done
 
+restore
+[ "$RESTORE_FAILED" = 0 ] || exit 1
+trap - INT TERM HUP  # back in listen-only: Ctrl-C may stop the census
 echo
 "${OUT[@]}" census --since-mark "tx-test start" \
   || echo "census failed (see above); the test itself is done"
-
-restore
 "${OUT[@]}" mark "tx-test end"
 echo "tx-test done"

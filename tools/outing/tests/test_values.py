@@ -72,6 +72,50 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(e["gaps"], 1)
         self.assertEqual(e["max_gap"], 4.0)
 
+    def test_trailing_dropout_is_a_gap(self):
+        # depth stops 60 s into a 120 s window and never comes back
+        fs = [depth(t) for t in range(61)]
+        e = values.value_stats(fs, self.db, (0.0, 120.0))[
+            (128267, 1, "depth")]
+        self.assertEqual(e["gaps"], 1)
+        self.assertEqual(e["max_gap"], 60.0)
+        self.assertEqual(e["stale"], 60.0)
+        line = values.format_values(
+            values.value_stats(fs, self.db, (0.0, 120.0)))[0]
+        self.assertIn("gaps 1 (60s)", line)
+        self.assertIn("stale 60s", line)
+
+    def test_leading_dropout_is_a_gap(self):
+        fs = [depth(t) for t in range(30, 61)] + [fr(0.0, 129025, 1)]
+        e = values.value_stats(fs, self.db, (0.0, 60.0))[
+            (128267, 1, "depth")]
+        self.assertEqual(e["gaps"], 1)
+        self.assertEqual(e["max_gap"], 30.0)
+
+    def test_window_before_data_is_not_a_gap(self):
+        # window opens before the logs start: no leading gap
+        fs = [depth(t) for t in range(100, 161)]
+        e = values.value_stats(fs, self.db, (0.0, 160.0))[
+            (128267, 1, "depth")]
+        self.assertEqual(e["gaps"], 0)
+        self.assertEqual(e["stale"], 0.0)
+
+    def test_missing_key_pgns(self):
+        fs = [depth(t) for t in range(3)]
+        lines = values.format_missing(values.value_stats(fs, self.db))
+        text = " ".join(lines)
+        self.assertTrue(text.startswith("missing: "))
+        for pgn in (129025, 129026, 127250, 128259, 126992):
+            self.assertIn(str(pgn), text)
+        self.assertNotIn("128267", text)
+        for pgn in values.AIS_PGNS:
+            self.assertNotIn(str(pgn), text)
+        self.assertTrue(all(len(l) <= 72 for l in lines), lines)
+
+    def test_missing_none(self):
+        stats = {(p, 1, f[0]): {} for p, f in values.KEY_FIELDS.items()}
+        self.assertEqual(values.format_missing(stats), ["missing: none"])
+
     def test_ais_summary(self):
         fs = (ais(1, 129039, 111111111, 1) + ais(2, 129039, 111111111, 2)
               + ais(3, 129039, 222222222, 3))
@@ -190,4 +234,5 @@ class ValuesTest(unittest.TestCase):
         self.assertIn("depth", text)
         self.assertIn("n2kd not found", text)
         self.assertIn("AIS targets", text)
+        self.assertIn("missing: ", text)
         self.assertTrue(all(len(l) <= 72 for l in text.splitlines()))

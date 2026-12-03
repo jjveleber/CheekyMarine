@@ -4,6 +4,7 @@ import math
 import os
 import subprocess
 import tempfile
+import textwrap
 from pathlib import Path
 
 from .fastpacket import Reassembler
@@ -45,7 +46,11 @@ def _payloads(frames, db):
             yield f.ts, f.src, f.pgn, f.data
 
 
-def value_stats(frames, db):
+def value_stats(frames, db, window=None):
+    """Per (pgn, src, field) stats. With window (start, end), silence
+    over GAP_S at either end counts as a gap ("stale" for the end); the
+    window starts no earlier than the first frame of any kind."""
+    frames = list(frames)
     stats = {}
     seen = {}  # (pgn, src) -> [first ts, last ts, count, gaps, max gap]
     for ts, src, pgn, data in _payloads(frames, db):
@@ -72,10 +77,20 @@ def value_stats(frames, db):
             if isinstance(v, (int, float)) and not isinstance(v, bool):
                 e["min"] = v if e["min"] is None else min(e["min"], v)
                 e["max"] = v if e["max"] is None else max(e["max"], v)
+    if window is not None and frames:
+        start = max(window[0], min(f.ts for f in frames))
+        for s in seen.values():
+            for gap in (s[0] - start, window[1] - s[1]):
+                if gap > GAP_S:
+                    s[3] += 1
+                    s[4] = max(s[4], gap)
     for (pgn, src, field), e in stats.items():
         first, last, count, gaps, max_gap = seen[(pgn, src)]
         e["hz"] = (count - 1) / (last - first) if last > first else 0.0
         e["gaps"], e["max_gap"] = gaps, max_gap
+        e["stale"] = 0.0
+        if window is not None and window[1] - last > GAP_S:
+            e["stale"] = window[1] - last
     return stats
 
 
@@ -238,11 +253,23 @@ def format_values(stats):
             tail += " NA %d" % e["none_count"]
         if e["gaps"]:
             tail += " gaps %d (%.0fs)" % (e["gaps"], e["max_gap"])
+        if e.get("stale"):
+            tail += " stale %.0fs" % e["stale"]
         if len(line + tail) <= 72:
             out.append(line + tail)
         else:  # keep the quality text, move it to its own line
             out += [line[:72], ("    " + tail.strip())[:72]]
     return out
+
+
+def format_missing(stats):
+    """Key PGNs (AIS aside) with no frames in the window."""
+    seen = {pgn for pgn, _, _ in stats}
+    gone = sorted(p for p in KEY_FIELDS
+                  if p not in AIS_PGNS and p not in seen)
+    return textwrap.wrap("missing: %s" % (" ".join(map(str, gone))
+                                          or "none"),
+                         72, subsequent_indent="  ")
 
 
 def format_ais(summary):

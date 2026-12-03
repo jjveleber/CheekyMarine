@@ -3,6 +3,7 @@
 The shims never call real sudo, ip, cansend, candump or systemctl."""
 import os
 import pty
+import pwd
 import select
 import signal
 import subprocess
@@ -47,6 +48,7 @@ class ScriptCase(unittest.TestCase):
             OUTING_MARKS=str(self.tmp / "marks.jsonl"),
             TX_WAIT_NORMAL="0.1", TX_WAIT_CLAIM="0.1",
             TX_WAIT_REQUEST="0.1")
+        self.env.pop("SUDO_USER", None)  # set it per test
         self.addCleanup(self.kill_candump)
 
     def kill_candump(self):
@@ -148,8 +150,27 @@ class ScriptCase(unittest.TestCase):
 
 class ListenOnlyTest(ScriptCase):
     def test_shims_present(self):
-        for n in ("sudo", "ip", "cansend", "candump", "systemctl"):
+        for n in ("sudo", "ip", "cansend", "candump", "systemctl", "id",
+                  "chown"):
             self.assertTrue(os.access(SHIMS / n, os.X_OK), n)
+
+    def test_listen_only_as_root_skips_sudo(self):
+        # restore from tx-test runs as root: no sudo, no password, no tty
+        self.set_state("can", "normal")
+        rc, out = self.run_plain(["bash", str(TOOLS / "listen-only.sh")])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("sudo.log"), [])
+        self.assertIn("ip link set can0 type can bitrate 250000 "
+                      "listen-only on", self.sets())
+
+    def test_listen_only_by_hand_uses_sudo(self):
+        self.set_state("can", "normal")
+        self.env["SHIM_UID"] = "1000"
+        rc, out = self.run_plain(["bash", str(TOOLS / "listen-only.sh")])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("can0: LISTEN-ONLY", out)
+        self.assertIn("sudo ip link set can0 type can bitrate 250000 "
+                      "listen-only on", self.log("sudo.log"))
 
     def test_listen_only_can(self):
         self.set_state("can", "normal")
@@ -199,6 +220,58 @@ class TxTestTest(ScriptCase):
         marks = (self.tmp / "marks.jsonl").read_text()
         self.assertIn("tx-test start", marks)
         self.assertIn("tx-test end", marks)
+
+    def test_full_run_as_root_never_uses_sudo_for_ip(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse([x for x in self.log("sudo.log") if " ip " in
+                          " %s " % x], self.log("sudo.log"))
+
+    def test_restore_before_final_census(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("suggested free address", out)
+        self.assertLess(out.index("Restoring listen-only"),
+                        out.index("suggested free address"))
+        self.assert_restored()
+
+    def test_steps_run_as_invoking_user(self):
+        # sudo ./tx-test.sh: outing.py runs as SUDO_USER, so marks.jsonl
+        # stays theirs; the files root creates are given back to them.
+        user = pwd.getpwuid(os.getuid()).pw_name
+        self.env["SUDO_USER"] = user
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        sudo = self.log("sudo.log")
+        steps = [x for x in sudo if "outing.py" in x]
+        for cmd in ("status", "mark", "txcheck", "frames", "census"):
+            self.assertTrue(
+                [x for x in steps if " %s" % cmd in x], (cmd, sudo))
+        self.assertTrue(all(x.startswith("sudo -u %s -- " % user)
+                            for x in steps), steps)
+        chowns = " ".join(self.log("chown.log"))
+        self.assertIn("tx-test-", chowns)
+        self.assertIn("-baseline.json", chowns)
+        self.assertIn(".log", chowns)
+        self.assertTrue(os.access(self.tmp / "marks.jsonl", os.W_OK))
+        self.assertIn("tx-test end",
+                      (self.tmp / "marks.jsonl").read_text())
+
+    def test_no_sudo_user_runs_steps_directly(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.log("sudo.log"), [])
+        self.assertEqual(self.log("chown.log"), [])
+
+    def test_refuses_without_root(self):
+        self.env["SHIM_UID"] = "1000"
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("refused", out)
+        self.assertIn("sudo ./tx-test.sh", out)
+        self.assertEqual(self.sets(), [])
+        self.assertEqual(self.cansends(), [])
+        self.assertFalse((self.tmp / "marks.jsonl").exists())
 
     def test_full_run_vcan(self):
         self.set_state("vcan", "listen")
@@ -350,6 +423,17 @@ class TxTestTest(ScriptCase):
         rc, out = self.tx(240, [b"\n", b"\x03"])
         self.assertNotEqual(rc, 0)
         self.assertIn("PULL THE ADAPTER USB CABLE", out)
+
+    def test_restore_failure_is_last_word(self):
+        self.env["SHIM_STUCK"] = "1"
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(len(self.cansends()), 4)
+        self.assertNotIn("tx-test done", out)
+        lines = [x for x in out.splitlines() if x.strip()]
+        self.assertIn("PULL THE ADAPTER USB CABLE", lines[-1])
+        self.assertNotIn("tx-test end",
+                         (self.tmp / "marks.jsonl").read_text())
 
     def test_refuses_bad_sa(self):
         for sa in ("10", "127", "252", "abc"):

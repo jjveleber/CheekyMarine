@@ -122,9 +122,12 @@ def run_values(args):
     path = pgndb.find_pgns(args.pgns)
     db = pgndb.PgnDb.load(path)
     frames, start, end = resolve_window(args)
-    stats = values.value_stats(frames, db)
+    start = max(start, min(f.ts for f in frames))  # as census does
+    stats = values.value_stats(frames, db, (start, end))
     print("%s to %s (%.0f s)" % (hms(start), hms(end), end - start))
     for line in values.format_values(stats) or ["no key values"]:
+        print(line)
+    for line in values.format_missing(stats):
         print(line)
     if args.ais:
         for line in values.format_ais(values.ais_summary(frames, db)):

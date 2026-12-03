@@ -13,10 +13,13 @@ _NAME, _PRODUCT = 60928, 126996
 
 
 def census(frames, db, window=None):
-    """Summarize frames; window is (start, end) or None for the span."""
+    """Summarize frames; window is (start, end) or None for the span.
+    Rates and load use the part of the window that has data."""
     frames = sorted(frames, key=lambda f: f.ts)
     if window is None:
         window = (frames[0].ts, frames[-1].ts) if frames else (0.0, 0.0)
+    if frames:
+        window = (max(window[0], frames[0].ts), window[1])
     seconds = max(window[1] - window[0], 0.0)
     sources = {}
     bits = 0.0
@@ -39,7 +42,7 @@ def census(frames, db, window=None):
         for e in s["pgns"].values():
             e["hz"] = e["count"] / seconds if seconds else 0.0
     seen = {p for s in sources.values() for p in s["pgns"]}
-    used = set(sources)
+    used = set(sources) | {f.dst for f in frames if f.dst != 255}
     return {
         "seconds": seconds,
         "frames": len(frames),

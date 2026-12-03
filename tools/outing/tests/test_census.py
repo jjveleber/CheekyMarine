@@ -72,6 +72,24 @@ class CensusTest(unittest.TestCase):
         fs = [fr(0.0, 129025, 251), fr(1.0, 129025, 250)]
         self.assertEqual(cen.census(fs, self.db)["free_address"], 249)
 
+    def test_free_address_skips_pdu1_destination(self):
+        # 59904 is PDU1: a request from 1 to 251 means 251 is in use.
+        can_id = (6 << 26) | (0xEA << 16) | (251 << 8) | 1
+        prio, p, s, dst = decode_id(can_id)
+        fs = [Frame(0.0, can_id, b"\x00\xEE\x00", prio, p, s, dst),
+              fr(1.0, 129025, 250)]
+        self.assertEqual(cen.census(fs, self.db)["free_address"], 249)
+
+    def test_fewer_data_than_window(self):
+        # 2 minutes of 1 Hz data, 5 minute window: rate over the data.
+        fs = [fr(180.0 + i, 129025, 1) for i in range(121)]
+        c = cen.census(fs, self.db, (0.0, 300.0))
+        self.assertAlmostEqual(c["seconds"], 120.0)
+        self.assertAlmostEqual(c["sources"][1]["pgns"][129025]["hz"],
+                               121 / 120, delta=0.01)
+        want = 121 * (67 + 64) * 1.1 / 250000 * 100 / 120
+        self.assertAlmostEqual(c["load_pct"], want, delta=want * 0.01)
+
     def test_free_address_none(self):
         fs = [fr(i, 129025, a) for i, a in enumerate(range(128, 252))]
         self.assertIsNone(cen.census(fs, self.db)["free_address"])
@@ -142,6 +160,8 @@ class CliTest(unittest.TestCase):
         rc, out = run(*self.args("census", "--since-mark", "late"))
         self.assertEqual(rc, 2)
         self.assertEqual(len(out.strip().splitlines()), 1)
+        self.assertIn("no frames since mark 'late' (newest frame ", out)
+        self.assertNotIn("start is after end", out)
 
     def test_both_options_rejected(self):
         with self.assertRaises(SystemExit), \
