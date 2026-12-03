@@ -93,7 +93,7 @@ The analyst checks each assumption as soon as the data allows and says which hel
 
 | # | Assumption | If it fails |
 |---|---|---|
-| A1 | Frames arrive within seconds of the bus being powered (some devices may stay silent until the Garmin is switched on) | Check `status`: interface up, 250 kbit/s. Check adapter LEDs. Meter NET-S to NET-C at the drop end (about 12 V means the bus is powered: Garmin electronics breaker on?). Swap NET-H and NET-L at the adapter terminal (ignition off). Try another tee. |
+| A1 | Frames arrive within seconds of the bus being powered (some devices may stay silent until the Garmin chartplotter is switched on) | Check `status`: interface up, 250 kbit/s. Check adapter LEDs. Meter NET-S to NET-C at the drop end (about 12 V means the bus is powered: Garmin electronics breaker on?). Swap NET-H and NET-L at the adapter terminal (ignition off). Try another tee. |
 | A2 | Error counters stay near zero, no bus-off | Unplug the drop at once. Check adapter termination is OFF and the ferrules. If errors persist with our drop removed, the bus had them before us: note it, do not reconnect. |
 | A3 | Bus load is moderate (under about 50%) and the 1 GB raw log cap covers the outing | If load is high: compute hours until rotation deletes data, copy finished raw log files to a second folder as they close. |
 | A4 | One GPS source sends 129025/129026/129029 | Several sources: record which one n2kd shows, compare them (position offset, rate). None: is position only on the Garmin's own network? Note which PGNs the Garmin does send. |
@@ -116,13 +116,13 @@ Times are rough; the analyst re-plans when something takes longer.
 
 1. Meter the boat battery first. If it is low, note it: a weak battery can make devices misbehave and skews P2.
 2. Electronics breaker OFF (bus unpowered; the hand-wired drop never goes onto a live bus the first time). CapnButts runs on its own battery throughout and is not affected by boat power, which only charges it; if the helm socket is on the same breaker, charging pauses until step 3. With the plotter and n2kd running, connect the drop to the tee chosen from the photos. Mark.
-3. Electronics breaker ON while CapnButts records, so every bus device that powers up with it sends its address claim (this is the power cycle; only the boat's devices cycle, CapnButts keeps running). Mark. The Garmin does not turn on with boat power (owner, 2026-12-03): wait about 30 s, then meter NET-S to NET-C at the drop end to learn whether the bus is powered with the Garmin still off, and `census` from the mark to see which devices talk without it.
-4. Press the Garmin's power button. Mark. Wait for it to finish booting; its own address claim and anything it sends (or makes other devices send) follow this mark.
-5. `status`, then `census` from the breaker mark: check A1, A2, A3, and who claimed which address before and after the Garmin came on. If A2 fails, Garmin off, breaker off, unplug.
+3. Electronics breaker ON while CapnButts records, so every bus device that powers up with it sends its address claim (this is the power cycle; only the boat's devices cycle, CapnButts keeps running). Mark. The Garmin chartplotter does not turn on with boat power (owner, 2026-12-03); other devices may. Wait about 30 s, then meter NET-S to NET-C at the drop end to learn whether the bus is powered with the chartplotter still off, and `census` from the mark to see which devices talk without it.
+4. Press the chartplotter's power button. Mark. Wait for it to finish booting; its own address claim and anything it sends (or makes other devices send) follow this mark.
+5. `status`, then `census` from the breaker mark: check A1, A2, A3, and who claimed which address before and after the chartplotter came on. If A2 fails, chartplotter off, breaker off, unplug.
 6. Run the bus for about 15 minutes at rest: census of everything that sends without motion (GPS fix at rest, depth on a trailer reads nothing or garbage, which is expected). A4, A6, A8, A11, A12 can be checked here; A5, A7, A9, A10 need the water.
 7. Meter the helm socket and read the Garmin's voltage (P2, engine off).
 8. Transmit test (below), if steps 2 to 5 went cleanly.
-9. Garmin off, breaker off, unplug the drop, `status`. Leave the drop routed if it can stay on the boat.
+9. Chartplotter off, breaker off, unplug the drop, `status`. Leave the drop routed if it can stay on the boat.
 
 **Between the storage session and the outing (at home)**
 
