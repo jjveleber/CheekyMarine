@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
-# Test shim: record the PID, write nothing, sleep until killed.
-echo $$ > "${SHIM_DIR:?}/candump.pid"
-exec sleep 600
+# Test shim: record the PID, then sleep until killed. Writes nothing,
+# except one foreign address claim from SA 240 when $SHIM_DIR/inject
+# appears.
+d="${SHIM_DIR:?}"
+echo $$ > "$d/candump.pid"
+while sleep 0.05; do
+  if [ -f "$d/inject" ]; then
+    rm -f "$d/inject"
+    printf '(%s) can0 18EEFFF0#0102030405060708\n' "$(date +%s.%N)"
+  fi
+done

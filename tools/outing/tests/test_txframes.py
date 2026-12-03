@@ -76,6 +76,13 @@ class TxcheckTest(unittest.TestCase):
         self.assertEqual(
             self.check("(101.0) can0 18EEFF10#0102030405060708\n"), [])
 
+    def test_foreign_claim_after_earlier_check_is_caught(self):
+        # since is the start of the test, not the last send
+        probs = self.check(
+            "(100.5) can0 18EEFFF0#EEC4C0FF0082F1C0\n"
+            "(130.0) can0 18EEFFF0#0102030405060708\n", since=100.0)
+        self.assertEqual(len(probs), 1)
+
     def test_counters(self):
         probs = self.check("", cur=ip("ip-can-normal-errors.json"))
         text = "\n".join(probs)

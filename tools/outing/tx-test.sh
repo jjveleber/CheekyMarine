@@ -48,7 +48,9 @@ RESTORED=0
 restore() {
   [ "$RESTORED" = 0 ] || return 0
   RESTORED=1
-  trap '' INT TERM
+  # Never let a dead terminal (echo fails) or a signal stop the restore.
+  set +e
+  trap '' INT TERM HUP
   echo
   echo "Restoring listen-only on $IFACE"
   if ! "$HERE/listen-only.sh"; then
@@ -72,16 +74,20 @@ on_exit() {
 trap on_exit EXIT
 trap 'echo; echo "Aborted."; restore; exit 130' INT
 trap 'echo; echo "Terminated."; restore; exit 143' TERM
+trap 'restore; exit 129' HUP
 
 confirm() {  # confirm DESCRIPTION [CANSEND LINE]
+  # Drop typeahead (double Enter, Enter during a wait): each send needs
+  # its own keypress at this prompt.
+  while read -r -t 0; do read -r -t 0.1 -n 1024 _ || true; done
   echo
   echo "Next: $1"
   [ -z "${2:-}" ] || echo "  cansend $IFACE $2"
   read -r -p "Enter to send, Ctrl-C to abort "
 }
 
-check() {  # check SINCE
-  "${OUT[@]}" txcheck --log "$LOG" --sa "$SA" --since "$1" \
+check() {  # always from the start of normal mode: no blind gaps
+  "${OUT[@]}" txcheck --log "$LOG" --sa "$SA" --since "$SINCE" \
     --baseline "$BASELINE" \
     || die "txcheck found problems: stopping, restoring listen-only"
 }
@@ -94,7 +100,7 @@ kill -0 "$CANDUMP_PID" 2>/dev/null || die "candump did not start"
 ip -j -d -s link show "$IFACE" > "$BASELINE"
 
 confirm "switch $IFACE to normal mode (can transmit and ack)"
-since=$(date +%s.%N)
+SINCE=$(date +%s.%N)
 if [ "$VCAN" = 0 ]; then
   sudo ip link set "$IFACE" down
   sudo ip link set "$IFACE" type can bitrate 250000 listen-only off
@@ -102,7 +108,7 @@ if [ "$VCAN" = 0 ]; then
 fi
 echo "Waiting $WAIT_NORMAL s, nothing sent"
 sleep "$WAIT_NORMAL"
-check "$since"
+check
 
 mapfile -t FRAMES < <("${OUT[@]}" frames --sa "$SA")
 [ "${#FRAMES[@]}" = 4 ] || die "expected 4 frames, got ${#FRAMES[@]}"
@@ -112,11 +118,10 @@ for row in "${FRAMES[@]}"; do
   label="${row%%$'\t'*}"
   frame="${row#*$'\t'}"
   confirm "$label" "$frame"
-  since=$(date +%s.%N)
   cansend "$IFACE" "$frame"
   if [ "$n" = 1 ]; then wait_s="$WAIT_CLAIM"; else wait_s="$WAIT_REQUEST"; fi
   sleep "$wait_s"
-  check "$since"
+  check
 done
 
 echo

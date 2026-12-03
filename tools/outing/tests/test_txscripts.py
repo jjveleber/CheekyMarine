@@ -16,7 +16,16 @@ from outinglib.txframes import frames
 TOOLS = Path(__file__).resolve().parents[1]
 SHIMS = Path(__file__).resolve().parent / "shims"
 PROMPT = "Ctrl-C to abort "
+HANGUP = object()  # answer: close the pty master (terminal hangup)
 LIMIT = 60  # seconds before a hung script fails the test
+
+
+def late(data, delay=1.5):
+    """An answer sent after a pause, so typeahead has been handled."""
+    def send():
+        time.sleep(delay)
+        return data
+    return send
 
 
 class ScriptCase(unittest.TestCase):
@@ -97,17 +106,33 @@ class ScriptCase(unittest.TestCase):
                     if out.count(PROMPT.encode()) > seen:
                         seen += 1
                         if seen <= len(answers):
-                            os.write(fd, answers[seen - 1])
-            else:
+                            ans = answers[seen - 1]
+                            if callable(ans):
+                                ans = ans()
+                            if ans is HANGUP:
+                                os.close(fd)
+                                fd = None
+                                break
+                            os.write(fd, ans)
+            if fd is None:
+                pass
+            elif time.time() >= deadline:
                 self.fail("script hung; output so far:\n%s"
                           % out.decode(errors="replace"))
-            wpid, status = os.waitpid(pid, 0)
-            pid = None
+            while time.time() < deadline:
+                wpid, status = os.waitpid(pid, os.WNOHANG)
+                if wpid:
+                    pid = None
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("script did not exit")
         finally:
             if pid:
                 os.kill(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
-            os.close(fd)
+            if fd is not None:
+                os.close(fd)
         return os.waitstatus_to_exitcode(status), out.decode(
             errors="replace")
 
@@ -234,6 +259,42 @@ class TxTestTest(ScriptCase):
                 os.waitpid(pid, 0)
             os.close(fd)
         self.assertEqual(os.waitstatus_to_exitcode(status), 143)
+        self.assert_restored()
+
+    def test_hangup_restores(self):
+        rc, out = self.tx(240, [b"\n", HANGUP])
+        self.assertEqual(rc, 129)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
+    def test_hangup_after_claim_restores(self):
+        rc, out = self.tx(240, [b"\n", b"\n", HANGUP])
+        self.assertEqual(rc, 129)
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
+        self.assert_restored()
+
+    def test_typeahead_does_not_confirm_next_prompt(self):
+        rc, out = self.tx(240, [b"\n\n", late(b"\x03")])
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
+    def test_typeahead_during_wait_is_dropped(self):
+        rc, out = self.tx(240, [b"\n", b"\n\n", late(b"\x03")])
+        self.assertEqual(rc, 130, out)
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
+
+    def inject_foreign_claim(self):
+        (self.tmp / "inject").write_text("x")
+        time.sleep(0.5)
+        return b"\n"
+
+    def test_foreign_claim_between_checks_is_caught(self):
+        rc, out = self.tx(240, [b"\n", b"\n", self.inject_foreign_claim])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("address 240 claimed by another device", out)
+        self.assertEqual(self.cansends(), [frames(240)[0][1],
+                                           frames(240)[1][1]])
         self.assert_restored()
 
     def test_txcheck_failure_restores(self):
