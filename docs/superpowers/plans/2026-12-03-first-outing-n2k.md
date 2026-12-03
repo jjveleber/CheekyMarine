@@ -431,7 +431,7 @@ Content comes from the spec; each file says which spec section it follows. No ne
 - `bench.md`: spec Before the outing step 2 as checkboxes, including the vcan rehearsal: the vcan recipe from earlier work (`sudo systemctl mask --runtime cheekymarine-can0.service`, `sudo modprobe vcan`, `sudo ip link add can0 type vcan`, `sudo ip link set can0 up`, `canplayer -l i -I navigating.log`), then every `outing.py` command, `tx-test.sh 240` answered at the keyboard, `listen-only.sh`; capture `ip -j -d -s link show can0` with the real adapter in listen-only mode for Task 9; undo (`sudo ip link del can0`, `sudo systemctl unmask --runtime cheekymarine-can0.service`).
 
 - [ ] **Step 1: Write the six files**
-- [ ] **Step 2: Check:** every command named in the files exists in `outing.py --help` or the scripts; `grep -rn '—' tools/outing` prints nothing
+- [ ] **Step 2: Check:** every command named in the files exists in `outing.py --help` or the scripts; `grep -rnP '\x{2014}' tools/outing` prints nothing
 - [ ] **Step 3: Commit**
 
 ```bash
