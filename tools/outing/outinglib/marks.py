@@ -1,4 +1,6 @@
-"""Timestamped marks kept in a JSON-lines file."""
+"""Timestamped marks kept in a JSON-lines file.
+
+load() skips malformed lines so one bad line never blocks marking."""
 import json
 import time
 from pathlib import Path
@@ -19,11 +21,15 @@ def load(path):
     if not path.exists():
         return []
     out = []
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
-            line = line.strip()
-            if line:
-                out.append(json.loads(line))
+            try:
+                mark = json.loads(line)
+                float(mark["t"])
+                str(mark["text"])
+            except (ValueError, TypeError, KeyError):
+                continue  # half-written or foreign line: skip it
+            out.append(mark)
     return out
 
 

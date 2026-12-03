@@ -1,0 +1,5 @@
+# Boat data: tracks and MMSIs. Never commit.
+keep/
+marks.jsonl
+tx-test-*.log
+findings.md

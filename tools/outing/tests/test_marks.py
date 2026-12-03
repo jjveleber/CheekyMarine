@@ -25,6 +25,14 @@ class MarksTest(unittest.TestCase):
             marks.find(marks.load(self.path), "cruise")
         self.assertIn("garmin on", str(cm.exception))
 
+    def test_load_skips_bad_lines(self):
+        self.path.write_text(
+            '{"t": 1, "text": "ok"}\n{"t": 2, "te\n[1]\n{"t": 3}\n'
+            '{"text": "x"}\n{"t": "a", "text": "x"}\n'
+            '{"t": 4, "text": "also ok"}\n', encoding="utf-8")
+        self.assertEqual([m["text"] for m in marks.load(self.path)],
+                         ["ok", "also ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

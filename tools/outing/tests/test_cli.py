@@ -114,6 +114,48 @@ class CliTest(unittest.TestCase):
         rc, out = run(*self.args("keep", "--to", str(dest)))
         self.assertIn("copied 0 files", out)
 
+    def test_marks_survives_bad_line(self):
+        Path(self.marks).write_text(
+            '{"t": 1, "text": "good"}\n{"t": 2, "te', encoding="utf-8")
+        rc, out = run(*self.args("marks"))
+        self.assertEqual(rc, 0)
+        self.assertIn("good", out)
+        self.assertNotIn("Traceback", out)
+
+    def test_mark_unwritable(self):
+        bad = str(self.tmp / "afile" / "marks.jsonl")
+        (self.tmp / "afile").write_text("x")
+        rc, out = run("--marks", bad, "mark", "hi")
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertNotIn("Traceback", out)
+
+    def test_keep_failed_copy_not_kept(self):
+        dest = self.tmp / "keepdir"
+
+        def short_copy(src, dst, *a, **k):
+            Path(dst).write_bytes(b"short")
+            raise OSError(28, "No space left on device")
+
+        with mock.patch("outing.shutil.copy2", side_effect=short_copy):
+            rc, out = run(*self.args("keep", "--to", str(dest)))
+        self.assertEqual(rc, 2)
+        self.assertEqual(len(out.splitlines()), 1)
+        self.assertEqual([p for p in dest.iterdir()
+                          if p.suffix == ".log"], [])
+        rc, out = run(*self.args("keep", "--to", str(dest)))
+        self.assertIn("copied 2 files", out)
+        for p in dest.glob("*.log"):
+            self.assertEqual(p.stat().st_size,
+                             (self.raw / p.name).stat().st_size)
+
+    def test_keep_replaces_short_file(self):
+        dest = self.tmp / "keepdir"
+        dest.mkdir()
+        (dest / "n2k-000001-20261203-100000.log").write_bytes(b"short")
+        rc, out = run(*self.args("keep", "--to", str(dest)))
+        self.assertIn("copied 2 files", out)
+
     def test_keep_missing_rawlog(self):
         rc, out = run("--rawlog", "/nonexistent", "keep")
         self.assertEqual(rc, 2)

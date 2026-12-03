@@ -6,6 +6,7 @@ outinglib), then add one line to COMMANDS. Subcommands that take a time
 window call `add_window_options(parser)`.
 """
 import argparse
+import os
 import shutil
 import sys
 import time
@@ -48,7 +49,11 @@ def register_mark(sub):
 
 
 def run_mark(args):
-    m = marks.add(args.marks, " ".join(args.text))
+    try:
+        m = marks.add(args.marks, " ".join(args.text))
+    except OSError as e:
+        raise LogError("cannot write marks file %s (%s)"
+                       % (args.marks, e.strerror))
     print("mark %s %s" % (hms(m["t"]), m["text"]))
     return 0
 
@@ -58,7 +63,12 @@ def register_marks(sub):
 
 
 def run_marks(args):
-    for m in sorted(marks.load(args.marks), key=lambda m: m["t"]):
+    try:
+        loaded = marks.load(args.marks)
+    except OSError as e:
+        raise LogError("cannot read marks file %s (%s)"
+                       % (args.marks, e.strerror))
+    for m in sorted(loaded, key=lambda m: m["t"]):
         print("%s %s" % (hms(m["t"]), m["text"]))
     return 0
 
@@ -77,8 +87,15 @@ def run_keep(args):
         count = size = 0
         for p in files:
             target = dest / p.name
-            if not target.exists():
-                shutil.copy2(p, target)
+            if not (target.is_file()
+                    and target.stat().st_size == p.stat().st_size):
+                part = target.with_name(target.name + ".part")
+                try:
+                    shutil.copy2(p, part)
+                    os.replace(part, target)
+                except OSError:
+                    part.unlink(missing_ok=True)
+                    raise
                 count += 1
                 size += p.stat().st_size
     except OSError as e:
