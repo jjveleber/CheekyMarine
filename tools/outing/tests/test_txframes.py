@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,8 +9,9 @@ from unittest import mock
 import outing
 from outinglib import status
 from outinglib.pgndb import decode_name
-from outinglib.txframes import (claim_frame, frames, request_frame,
-                                txcheck)
+from outinglib.logread import parse_line
+from outinglib.txframes import (baseline_sources, claim_frame, dropped,
+                                frames, request_frame, txcheck)
 
 FIX = Path(__file__).parent / "fixtures"
 OURS = "18EEFFF0#EEC4C0FF0082F1C0"
@@ -90,6 +92,58 @@ class TxcheckTest(unittest.TestCase):
         self.assertIn("bus_error", text)
 
 
+def beat(src, start, end, step):
+    """Synthetic frames from one source, every step seconds."""
+    out = []
+    t = start
+    while t <= end + 1e-9:
+        out.append(parse_line("(%.3f) can0 09F801%02X#0102030405060708"
+                              % (t, src)))
+        t += step
+    return out
+
+
+class LiveTest(unittest.TestCase):
+    def test_baseline_gap(self):
+        fr = beat(0x23, 100.0, 110.0, 1.0)
+        base = baseline_sources(fr, 100.0, 130.0)
+        self.assertEqual(list(base), [0x23])
+        self.assertAlmostEqual(base[0x23], 1.0)
+
+    def test_baseline_ignores_frames_outside_period(self):
+        fr = beat(0x23, 90.0, 99.0, 1.0) + beat(0x23, 131.0, 140.0, 1.0)
+        self.assertEqual(baseline_sources(fr, 100.0, 130.0), {})
+
+    def test_fewer_than_three_frames_ignored(self):
+        fr = beat(0x23, 100.0, 101.0, 1.0) + beat(0x40, 100.0, 102.0, 1.0)
+        self.assertEqual(list(baseline_sources(fr, 100.0, 130.0)), [0x40])
+
+    def test_steady_source_ok(self):
+        fr = beat(0x23, 100.0, 160.0, 1.0)
+        base = baseline_sources(fr, 100.0, 130.0)
+        self.assertEqual(dropped(fr, base, 161.0), [])
+
+    def test_silent_source_dropped(self):
+        fr = beat(0x23, 100.0, 140.0, 1.0)
+        base = baseline_sources(fr, 100.0, 130.0)
+        self.assertEqual(dropped(fr, base, 150.5),
+                         [(0x23, 10.5, 10.0)])
+        self.assertEqual(dropped(fr, base, 149.5), [])
+
+    def test_slow_source_not_falsely_dropped(self):
+        # 3 frames 10 s apart: limit is 3 x 10 s, not the 10 s floor
+        fr = beat(0x23, 100.0, 120.0, 10.0)
+        base = baseline_sources(fr, 100.0, 130.0)
+        self.assertEqual(dropped(fr, base, 145.0), [])
+        got = dropped(fr, base, 151.0)
+        self.assertEqual([(s, lim) for s, _, lim in got], [(0x23, 30.0)])
+
+    def test_only_baseline_sources_checked(self):
+        fr = beat(0x23, 100.0, 160.0, 1.0) + beat(0x40, 140.0, 141.0, 0.5)
+        base = baseline_sources(fr, 100.0, 130.0)
+        self.assertEqual(dropped(fr, base, 161.0), [])
+
+
 class CliTest(unittest.TestCase):
     def run_cli(self, *argv):
         out = io.StringIO()
@@ -104,7 +158,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(lines[0], "address claim\t" + OURS)
         self.assertEqual(len(lines), 4)
 
-    def txcheck_cli(self, current, log_text):
+    def txcheck_cli(self, current, log_text, *extra):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         log = Path(d.name) / "t.log"
@@ -114,7 +168,7 @@ class CliTest(unittest.TestCase):
             return self.run_cli(
                 "txcheck", "--log", str(log), "--sa", "240",
                 "--since", "100",
-                "--baseline", str(FIX / "ip-can-listen.json"))
+                "--baseline", str(FIX / "ip-can-listen.json"), *extra)
 
     def test_txcheck_ok(self):
         rc, out = self.txcheck_cli("ip-can-listen.json", "")
@@ -125,6 +179,61 @@ class CliTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("bus_error", out)
         self.assertNotIn("txcheck: ok", out)
+
+    def test_txcheck_live_dropped(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        live = Path(d.name) / "live.json"
+        live.write_text('{"35": 1.0, "64": 1.0}')
+        log = "".join("(%.1f) can0 09F801%02X#01\n" % (t, s)
+                      for t in (100.0, 101.0, 102.0) for s in (35, 64))
+        log += "(115.0) can0 09F80140#01\n"
+        with mock.patch("time.time", return_value=120.0):
+            rc, out = self.txcheck_cli("ip-can-listen.json", log,
+                                       "--live", str(live))
+        self.assertEqual(rc, 1)
+        self.assertIn("source 35 (0x23) dropped: silent 18.0 s", out)
+        self.assertNotIn("source 64", out)
+        self.assertTrue(all(len(x) <= 72 for x in out.splitlines()))
+
+    def test_txcheck_live_ok(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        live = Path(d.name) / "live.json"
+        live.write_text('{"35": 1.0}')
+        with mock.patch("time.time", return_value=105.0):
+            rc, out = self.txcheck_cli(
+                "ip-can-listen.json", "(101.0) can0 09F80123#01\n",
+                "--live", str(live))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("live: all 1 baseline sources heard", out)
+        self.assertTrue(out.endswith("txcheck: ok\n"))
+
+    def baseline_cli(self, log_text):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        log = Path(d.name) / "t.log"
+        log.write_text(log_text)
+        out_file = Path(d.name) / "live.json"
+        rc, out = self.run_cli("txbaseline", "--log", str(log),
+                               "--since", "100", "--until", "130",
+                               "--out", str(out_file))
+        return rc, out, out_file
+
+    def test_txbaseline_writes_sources(self):
+        log = "".join("(%.1f) can0 09F80123#01\n" % t
+                      for t in (101.0, 103.0, 104.0))
+        rc, out, f = self.baseline_cli(log)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(f.read_text()), {"35": 2.0})
+        self.assertIn("35 (0x23)", out)
+        self.assertTrue(all(len(x) <= 72 for x in out.splitlines()))
+
+    def test_txbaseline_silent_bus(self):
+        rc, out, f = self.baseline_cli("(101.0) can0 09F80123#01\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("bus silent", out)
+        self.assertFalse(f.exists())
 
     def test_txcheck_missing_baseline(self):
         rc, out = self.run_cli("txcheck", "--log", "/x", "--sa", "240",

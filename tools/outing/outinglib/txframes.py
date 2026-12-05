@@ -11,6 +11,9 @@ FUNCTION = 130
 DEVICE_CLASS = 120
 INDUSTRY = 4
 PRIORITY = 6
+LIVE_MIN_S = 10.0  # a baseline source silent this long has dropped
+LIVE_FACTOR = 3.0  # ... or 3 x its largest baseline gap, if longer
+BASELINE_MIN_FRAMES = 3
 
 
 def _can_id(pgn, sa, da=0xFF):
@@ -42,18 +45,53 @@ def frames(sa):
             ("request 60928 address claims", request_frame(sa, 60928))]
 
 
-def txcheck(log, sa, since, baseline, current):
-    """Problems after a send; an empty list means go on."""
-    problems = []
-    ours = _claim_payload()
+def read_frames(log):
+    """Parsed frames of the test log; bad or half-written lines skipped."""
     try:
         with open(log, encoding="ascii", errors="replace") as f:
             lines = f.readlines()
     except OSError as e:
         raise LogError("cannot read test log %s (%s)" % (log, e.strerror))
-    for line in lines:
-        fr = parse_line(line)
-        if (fr is not None and fr.ts >= since and fr.pgn == 60928
+    return [fr for fr in map(parse_line, lines) if fr is not None]
+
+
+def baseline_sources(frames, since, until):
+    """Sources with at least 3 frames in [since, until], each mapped to
+    its largest gap between frames (s)."""
+    times = {}
+    for fr in frames:
+        if since <= fr.ts <= until:
+            times.setdefault(fr.src, []).append(fr.ts)
+    out = {}
+    for src, ts in sorted(times.items()):
+        if len(ts) >= BASELINE_MIN_FRAMES:
+            ts.sort()
+            out[src] = max(b - a for a, b in zip(ts, ts[1:]))
+    return out
+
+
+def dropped(frames, baseline, now):
+    """Baseline sources whose newest frame is older than their limit:
+    a list of (source, age, limit), age and limit in seconds."""
+    newest = {}
+    for fr in frames:
+        if fr.src in baseline:
+            newest[fr.src] = max(fr.ts, newest.get(fr.src, fr.ts))
+    out = []
+    for src, gap in sorted(baseline.items()):
+        limit = max(LIVE_MIN_S, LIVE_FACTOR * gap)
+        age = now - newest.get(src, float("-inf"))
+        if age > limit:
+            out.append((src, age, limit))
+    return out
+
+
+def txcheck(log, sa, since, baseline, current):
+    """Problems after a send; an empty list means go on."""
+    problems = []
+    ours = _claim_payload()
+    for fr in read_frames(log):
+        if (fr.ts >= since and fr.pgn == 60928
                 and fr.src == sa and fr.data != ours):
             problems.append("address %d claimed by another device: %s"
                             % (sa, fr.data.hex().upper()))

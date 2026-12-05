@@ -1,9 +1,11 @@
 """Run tx-test.sh and listen-only.sh against shims on a pseudo-terminal.
 
 The shims never call real sudo, ip, cansend, candump or systemctl."""
+import grp
 import os
 import pty
 import pwd
+import re
 import select
 import signal
 import subprocess
@@ -250,6 +252,8 @@ class TxTestTest(ScriptCase):
         self.assertTrue(all(x.startswith("sudo -u %s -- " % user)
                             for x in steps), steps)
         chowns = " ".join(self.log("chown.log"))
+        group = grp.getgrgid(pwd.getpwnam(user).pw_gid).gr_name
+        self.assertIn("chown %s:%s " % (user, group), chowns)
         self.assertIn("tx-test-", chowns)
         self.assertIn("-baseline.json", chowns)
         self.assertIn(".log", chowns)
@@ -291,6 +295,32 @@ class TxTestTest(ScriptCase):
         self.assert_restored()
         on = [s for s in self.sets() if "listen-only on" in s]
         self.assertEqual(len(on), 1, "restore must run once")
+
+    def test_ctrl_c_writes_abort_mark(self):
+        rc, out = self.tx(240, [b"\n", b"\x03"])
+        self.assertEqual(rc, 130, out)
+        marks = (self.tmp / "marks.jsonl").read_text()
+        self.assertIn("tx-test start", marks)
+        self.assertIn("tx-test abort", marks)
+        self.assertNotIn("tx-test end", marks)
+        self.assert_restored()
+
+    def test_full_run_writes_no_abort_mark(self):
+        rc, out = self.tx(240, [b"\n"] * 5)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("tx-test abort",
+                         (self.tmp / "marks.jsonl").read_text())
+
+    def test_abort_mark_contains_no_other_mark(self):
+        # --since-mark matches the newest mark CONTAINING the text
+        texts = {"tx-test start", "tx-test end"}
+        for f in [TOOLS / "README.md", TOOLS / "ANALYST.md",
+                  *sorted((TOOLS / "checklists").glob("*.md"))]:
+            texts.update(re.findall(r'mark "([^"]+)"', f.read_text()))
+        self.assertIn("breaker on", texts)
+        for t in texts:
+            self.assertNotIn(t.lower(), "tx-test abort", t)
+            self.assertNotIn("tx-test abort", t.lower(), t)
 
     def test_ctrl_c_after_claim(self):
         rc, out = self.tx(240, [b"\n", b"\n", b"\x03"])
@@ -460,6 +490,214 @@ class TxTestTest(ScriptCase):
         self.assertNotEqual(rc, 0)
         self.assertIn("not listen-only", out)
         self.assertEqual(self.sets(), [])
+
+
+class AutoTest(ScriptCase):
+    """tx-test.sh --auto: no terminal, no prompts, paced by the bus."""
+    assert_restored = TxTestTest.assert_restored
+
+    def setUp(self):
+        super().setUp()
+        self.env.update(TX_BASELINE_S="1", TX_PRESEND_S="0",
+                        SHIM_BEAT="100000")
+
+    def auto(self, sa=240, on_line=None, close_on=None):
+        """Run with stdin from /dev/null and output on a pipe. on_line is
+        called with each output line; when a line contains close_on, the
+        pipe is closed (the reader died). Returns (status, output)."""
+        p = subprocess.Popen(
+            ["bash", str(TOOLS / "tx-test.sh"), "--auto", str(sa)],
+            cwd=TOOLS, env=self.env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = b""
+        done = 0
+        deadline = time.time() + LIMIT
+        try:
+            while p.stdout is not None:
+                self.assertLess(time.time(), deadline, "script hung:\n%s"
+                                % out.decode(errors="replace"))
+                if not select.select([p.stdout], [], [], 0.2)[0]:
+                    continue
+                chunk = os.read(p.stdout.fileno(), 4096)
+                if not chunk:
+                    break
+                out += chunk
+                lines = out.decode(errors="replace").split("\n")[:-1]
+                for line in lines[done:]:
+                    if on_line:
+                        on_line(line)
+                    if close_on and close_on in line:
+                        p.stdout.close()
+                        p.stdout = None
+                        break
+                done = len(lines)
+            p.wait(timeout=max(1, deadline - time.time()))
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            if p.stdout is not None:
+                p.stdout.close()
+        return p.returncode, out.decode(errors="replace")
+
+    def marks(self):
+        p = self.tmp / "marks.jsonl"
+        return p.read_text() if p.exists() else ""
+
+    def when(self, text, action):
+        def on_line(line):
+            if text in line:
+                action()
+        return on_line
+
+    def assert_aborted(self):
+        self.assert_restored()
+        self.assertIn("tx-test abort", self.marks())
+        self.assertNotIn("tx-test end", self.marks())
+
+    def test_auto_full_run(self):
+        self.env["TX_PRESEND_S"] = "2"
+        rc, out = self.auto()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.cansends(), [f for _, f in frames(240)])
+        self.assert_restored()
+        self.assertIn("listen-only off", " ".join(self.sets()))
+        # each exact cansend line, then a countdown of one line a second
+        lines = out.splitlines()
+        for _, f in frames(240):
+            i = lines.index("  cansend can0 " + f)
+            self.assertEqual(lines[i + 1:i + 3],
+                             ["sending in 2 s", "sending in 1 s"], out)
+        self.assertEqual(out.count("sending in"), 8, out)
+        self.assertNotIn(PROMPT, out)
+        self.assertIn("source 35 (0x23)", out)
+        self.assertEqual(out.count("live: all 1 baseline sources heard"),
+                         5, out)
+        self.assertLess(out.index("Restoring listen-only"),
+                        out.index("suggested free address"))
+        self.assertIn("tx-test done", out)
+        self.assertIn("tx-test start", self.marks())
+        self.assertIn("tx-test end", self.marks())
+        self.assertNotIn("tx-test abort", self.marks())
+        self.assertTrue(all(len(x) <= 72 for x in out.splitlines()), out)
+
+    def test_auto_as_root_never_uses_sudo_for_ip(self):
+        self.env["SUDO_USER"] = pwd.getpwuid(os.getuid()).pw_name
+        rc, out = self.auto()
+        self.assertEqual(rc, 0, out)
+        self.assertFalse([x for x in self.log("sudo.log") if " ip " in
+                          " %s " % x], self.log("sudo.log"))
+
+    def test_auto_refuses_without_root(self):
+        self.env["SHIM_UID"] = "1000"
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("sudo -n ./tx-test.sh --auto 240", out)
+        self.assertEqual(self.sets(), [])
+        self.assertEqual(self.marks(), "")
+
+    def test_auto_refuses_bad_sa(self):
+        rc, out = self.auto(sa=252)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.sets(), [])
+
+    def test_auto_refuses_when_not_listen_only(self):
+        self.set_state("can", "normal")
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0)
+        self.assertIn("not listen-only", out)
+        self.assertEqual(self.sets(), [])
+
+    def test_auto_refuses_silent_bus(self):
+        self.env["SHIM_BEAT"] = "0"
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("bus silent, A1 not met", out)
+        self.assertNotIn("listen-only off", " ".join(self.sets()))
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_aborts_when_source_goes_silent(self):
+        # beats for about 1.5 s, then silent; the check after normal
+        # mode comes after the 10 s floor
+        self.env.update(SHIM_BEAT="25", TX_WAIT_NORMAL="13")
+        rc, out = self.auto()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("source 35 (0x23) dropped", out)
+        self.assertIn("txcheck found problems", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_stop_file_before_send(self):
+        rc, out = self.auto(on_line=self.when(
+            "Waiting", lambda: (self.tmp / "tx-stop").write_text("")))
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("stop file found", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_stop_file_mid_countdown(self):
+        # created after the first tick of the request 126996 countdown
+        self.env["TX_PRESEND_S"] = "3"
+        seen = []
+
+        def on_line(line):
+            if "Next: request 126996" in line:
+                seen.append(line)
+            elif seen and line == "sending in 3 s":
+                (self.tmp / "tx-stop").write_text("")
+        rc, out = self.auto(on_line=on_line)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("stop file found", out)
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
+        tail = out[out.index("Next: request 126996"):]
+        self.assertNotIn("sending in 1 s", tail)
+        self.assert_aborted()
+
+    def test_auto_removes_stale_stop_file(self):
+        (self.tmp / "tx-stop").write_text("")
+        rc, out = self.auto()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("removed stale stop file", out)
+        self.assertLess(out.index("removed stale stop file"),
+                        out.index("baseline"))
+        self.assertEqual(len(self.cansends()), 4)
+
+    def test_auto_foreign_claim_aborts(self):
+        rc, out = self.auto(on_line=self.when(
+            "Next: request 126996",
+            lambda: (self.tmp / "inject").write_text("x")))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("address 240 claimed by another device", out)
+        self.assertEqual(self.cansends(), [frames(240)[0][1],
+                                           frames(240)[1][1]])
+        self.assert_aborted()
+
+    def test_auto_counter_rise_aborts(self):
+        self.env["SHIM_ERRORS"] = "1"
+        rc, out = self.auto()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("txcheck found problems", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_dead_output_restores(self):
+        # The reader of the output dies while can0 is in normal mode:
+        # a write to the dead pipe must not kill the script unrestored.
+        self.env["TX_WAIT_NORMAL"] = "1"
+        rc, out = self.auto(close_on="Waiting 1 s")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("listen-only off", " ".join(self.sets()))
+        self.assertEqual(self.cansends(), [])
+        self.assert_restored()
+
+    def test_auto_restore_failure_is_loud(self):
+        self.env["SHIM_STUCK"] = "1"
+        rc, out = self.auto()
+        self.assertEqual(rc, 1, out)
+        lines = [x for x in out.splitlines() if x.strip()]
+        self.assertIn("PULL THE ADAPTER USB CABLE", lines[-1])
+        self.assertNotIn("tx-test end", self.marks())
 
 
 if __name__ == "__main__":

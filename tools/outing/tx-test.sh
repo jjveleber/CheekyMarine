@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# Controlled first transmit onto the boat bus. Run by hand, from a
-# terminal, with sudo: sudo ./tx-test.sh 240
-# Every send waits for Enter. Any abort puts the interface back to
-# listen-only. Env: IFACE (default can0). Needs root; the outing.py
-# steps run as the user who ran sudo, so their files stay theirs.
-# Test hooks: TX_DIR (log dir), TX_WAIT_* (seconds), OUTING_RAWLOG,
-# OUTING_MARKS.
+# Controlled first transmit onto the boat bus.
+# Manual: by hand, from a terminal: sudo ./tx-test.sh 240
+#   Every send waits for Enter.
+# Auto: sudo -n ./tx-test.sh --auto 240 (no terminal, no prompts)
+#   Listens for a baseline first, counts down before each send, stops
+#   when a baseline source goes silent or the file tx-stop appears.
+# Any abort puts the interface back to listen-only. Env: IFACE
+# (default can0). Needs root; the outing.py steps run as the user who
+# ran sudo, so their files stay theirs.
+# Test hooks: TX_DIR (log and stop file dir), TX_WAIT_*, TX_BASELINE_S,
+# TX_PRESEND_S (seconds), OUTING_RAWLOG, OUTING_MARKS.
 set -euo pipefail
+# A dead output pipe must fail the write (and so stop the script
+# through the restore), not kill bash before or during the restore.
+trap '' PIPE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 IFACE="${IFACE:-can0}"
@@ -15,10 +22,14 @@ DIR="${TX_DIR:-$HERE}"
 WAIT_NORMAL="${TX_WAIT_NORMAL:-10}"
 WAIT_CLAIM="${TX_WAIT_CLAIM:-1}"
 WAIT_REQUEST="${TX_WAIT_REQUEST:-3}"
+BASELINE_S="${TX_BASELINE_S:-30}"
+PRESEND="${TX_PRESEND_S:-5}"
+STOP="$DIR/tx-stop"
 
 AS_USER=()
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
   AS_USER=(sudo -u "$SUDO_USER" --)
+  OWNER="$SUDO_USER:$(id -gn "$SUDO_USER")"
 fi
 OUT=("${AS_USER[@]}" python3 "$HERE/outing.py" --iface "$IFACE")
 [ -z "${OUTING_RAWLOG:-}" ] || OUT+=(--rawlog "$OUTING_RAWLOG")
@@ -26,15 +37,25 @@ OUT=("${AS_USER[@]}" python3 "$HERE/outing.py" --iface "$IFACE")
 
 die() { echo "$*" >&2; exit 1; }
 
-[ -t 0 ] || die "refused: run this from a terminal"
-[ $# -eq 1 ] || die "usage: tx-test.sh SA   (SA 128 to 251)"
+AUTO=0
+if [ "${1:-}" = --auto ]; then AUTO=1; shift; fi
+[ "$AUTO" = 1 ] || [ -t 0 ] || die "refused: run this from a terminal"
+[ $# -eq 1 ] || die "usage: tx-test.sh [--auto] SA   (SA 128 to 251)"
 SA="$1"
 case "$SA" in
   ''|*[!0-9]*) die "refused: SA must be a number from 128 to 251" ;;
 esac
 { [ "$SA" -ge 128 ] && [ "$SA" -le 251 ]; } \
   || die "refused: SA must be from 128 to 251"
-[ "$(id -u)" = 0 ] || die "refused: run as root: sudo ./tx-test.sh $SA"
+case "$PRESEND" in
+  ''|*[!0-9]*) die "refused: TX_PRESEND_S must be whole seconds" ;;
+esac
+if [ "$AUTO" = 1 ]; then
+  [ "$(id -u)" = 0 ] \
+    || die "refused: run as root: sudo -n ./tx-test.sh --auto $SA"
+else
+  [ "$(id -u)" = 0 ] || die "refused: run as root: sudo ./tx-test.sh $SA"
+fi
 
 details=$(ip -d link show "$IFACE") || die "refused: no interface $IFACE"
 case "$details" in *vcan*) VCAN=1 ;; *) VCAN=0 ;; esac
@@ -48,21 +69,28 @@ esac
 EPOCH=$(date +%s)
 LOG="$DIR/tx-test-$EPOCH.log"
 BASELINE="$DIR/tx-test-$EPOCH-baseline.json"
+SOURCES="$DIR/tx-test-$EPOCH-sources.json"
 CANDUMP_PID=""
 RESTORED=0
+STARTED=0  # the tx-test start mark is written
+DONE=0     # all four frames sent and checked
 
 restore() {
   [ "$RESTORED" = 0 ] || return 0
   RESTORED=1
   # Never let a dead terminal (echo fails) or a signal stop the restore.
   set +e
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP PIPE
   echo
   echo "Restoring listen-only on $IFACE"
   "$HERE/listen-only.sh" || RESTORE_FAILED=1
   if [ -n "$CANDUMP_PID" ]; then
     kill "$CANDUMP_PID" 2>/dev/null || true
     wait "$CANDUMP_PID" 2>/dev/null || true
+  fi
+  if [ "$STARTED" = 1 ] && { [ "$DONE" = 0 ] || [ "$RESTORE_FAILED" = 1 ]; }
+  then
+    "${OUT[@]}" mark "tx-test abort"
   fi
   echo "Test log: $LOG"
   # Last on screen: nothing may print after this.
@@ -93,21 +121,69 @@ confirm() {  # confirm DESCRIPTION [CANSEND LINE]
   read -r -p "Enter to send, Ctrl-C to abort "
 }
 
+stop_check() {  # auto: the file tx-stop next to the scripts stops it
+  [ "$AUTO" = 0 ] || [ ! -e "$STOP" ] \
+    || die "stop file found: stopping, restoring listen-only"
+}
+
+countdown() {  # auto: one line a second, stop file checked each tick
+  local i
+  stop_check
+  for ((i = PRESEND; i > 0; i--)); do
+    echo "sending in $i s"
+    sleep 1
+    stop_check
+  done
+}
+
+next_step() {  # next_step DESCRIPTION [CANSEND LINE]
+  if [ "$AUTO" = 0 ]; then
+    confirm "$@"
+    return
+  fi
+  echo
+  echo "Next: $1"
+  if [ -n "${2:-}" ]; then
+    echo "  cansend $IFACE $2"
+    countdown
+  else
+    stop_check
+  fi
+}
+
 check() {  # always from the start of normal mode: no blind gaps
+  local live=()
+  [ "$AUTO" = 0 ] || live=(--live "$SOURCES")
   "${OUT[@]}" txcheck --log "$LOG" --sa "$SA" --since "$SINCE" \
-    --baseline "$BASELINE" \
+    --baseline "$BASELINE" "${live[@]}" \
     || die "txcheck found problems: stopping, restoring listen-only"
 }
 
+if [ "$AUTO" = 1 ] && [ -e "$STOP" ]; then
+  rm -f "$STOP"
+  echo "removed stale stop file tx-stop"
+fi
+
 "${OUT[@]}" mark "tx-test start"
+STARTED=1
+T0=$(date +%s.%N)
 candump -L "$IFACE" > "$LOG" &
 CANDUMP_PID=$!
 sleep 0.5
 kill -0 "$CANDUMP_PID" 2>/dev/null || die "candump did not start"
 ip -j -d -s link show "$IFACE" > "$BASELINE"
-[ ${#AS_USER[@]} = 0 ] || chown "$SUDO_USER": "$LOG" "$BASELINE"
+[ ${#AS_USER[@]} = 0 ] || chown "$OWNER" "$LOG" "$BASELINE"
 
-confirm "switch $IFACE to normal mode (can transmit and ack)"
+if [ "$AUTO" = 1 ]; then
+  echo "Listening $BASELINE_S s for the baseline, nothing sent"
+  sleep "$BASELINE_S"
+  stop_check
+  "${OUT[@]}" txbaseline --log "$LOG" --since "$T0" \
+    --until "$(date +%s.%N)" --out "$SOURCES" \
+    || die "refused: no baseline, nothing sent (see above)"
+fi
+
+next_step "switch $IFACE to normal mode (can transmit and ack)"
 SINCE=$(date +%s.%N)
 if [ "$VCAN" = 0 ]; then
   ip link set "$IFACE" down
@@ -116,6 +192,7 @@ if [ "$VCAN" = 0 ]; then
 fi
 echo "Waiting $WAIT_NORMAL s, nothing sent"
 sleep "$WAIT_NORMAL"
+stop_check
 check
 
 mapfile -t FRAMES < <("${OUT[@]}" frames --sa "$SA")
@@ -125,13 +202,16 @@ for row in "${FRAMES[@]}"; do
   n=$((n + 1))
   label="${row%%$'\t'*}"
   frame="${row#*$'\t'}"
-  confirm "$label" "$frame"
+  next_step "$label" "$frame"
   cansend "$IFACE" "$frame"
   if [ "$n" = 1 ]; then wait_s="$WAIT_CLAIM"; else wait_s="$WAIT_REQUEST"; fi
+  [ "$AUTO" = 0 ] || echo "sent; waiting $wait_s s"
   sleep "$wait_s"
+  stop_check
   check
 done
 
+DONE=1
 restore
 [ "$RESTORE_FAILED" = 0 ] || exit 1
 trap - INT TERM HUP  # back in listen-only: Ctrl-C may stop the census

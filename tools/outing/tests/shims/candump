@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# Test shim: record the PID, then sleep until killed. Writes nothing,
-# except one foreign address claim from SA 240 when $SHIM_DIR/inject
-# appears.
+# Test shim: record the PID, then sleep until killed. Writes one
+# foreign address claim from SA 240 when $SHIM_DIR/inject appears, and
+# with SHIM_BEAT=N one frame from source 35 (0x23) on each of the
+# first N loops (about 20 a second), then nothing more from it.
 d="${SHIM_DIR:?}"
 echo $$ > "$d/candump.pid"
+beat="${SHIM_BEAT:-0}"
 while sleep 0.05; do
+  if [ "$beat" -gt 0 ]; then
+    beat=$((beat - 1))
+    printf '(%s) can0 09F80123#0102030405060708\n' "$(date +%s.%N)"
+  fi
   if [ -f "$d/inject" ]; then
     rm -f "$d/inject"
     printf '(%s) can0 18EEFFF0#0102030405060708\n' "$(date +%s.%N)"

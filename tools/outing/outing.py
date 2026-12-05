@@ -6,6 +6,7 @@ outinglib), then add one line to COMMANDS. Subcommands that take a time
 window call `add_window_options(parser)`.
 """
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -162,6 +163,16 @@ def register_txcheck(sub):
     p.add_argument("--sa", type=int, required=True, metavar="N")
     p.add_argument("--since", type=float, required=True, metavar="T")
     p.add_argument("--baseline", required=True, metavar="FILE")
+    p.add_argument("--live", metavar="FILE",
+                   help="txbaseline sources: abort if one goes silent")
+
+
+def read_live(path):
+    try:
+        text = Path(path).read_text()
+    except OSError as e:
+        raise LogError("cannot read sources %s (%s)" % (path, e.strerror))
+    return {int(k): float(v) for k, v in json.loads(text).items()}
 
 
 def run_txcheck(args):
@@ -173,11 +184,49 @@ def run_txcheck(args):
     problems = txframes.txcheck(
         Path(args.log), args.sa, args.since, status.parse_ip(text),
         status.read_ip(args.iface))
+    if args.live:
+        live = read_live(args.live)
+        gone = txframes.dropped(txframes.read_frames(Path(args.log)), live,
+                                time.time())
+        for src, age, limit in gone:
+            problems.append("source %d (0x%02X) dropped: silent %.1f s, "
+                            "limit %.1f s" % (src, src, age, limit))
+        if not gone:
+            print("live: all %d baseline sources heard" % len(live))
     for line in problems:
         print(line)
     if problems:
         return 1
     print("txcheck: ok")
+    return 0
+
+
+def register_txbaseline(sub):
+    p = sub.add_parser("txbaseline",
+                       help="sources heard before the transmit test")
+    p.add_argument("--log", required=True, metavar="FILE")
+    p.add_argument("--since", type=float, required=True, metavar="T")
+    p.add_argument("--until", type=float, required=True, metavar="T")
+    p.add_argument("--out", required=True, metavar="FILE")
+
+
+def run_txbaseline(args):
+    found = txframes.baseline_sources(
+        txframes.read_frames(Path(args.log)), args.since, args.until)
+    if not found:
+        print("baseline: no source sent %d frames in %.0f s"
+              % (txframes.BASELINE_MIN_FRAMES, args.until - args.since))
+        print("bus silent, A1 not met")
+        return 1
+    try:
+        Path(args.out).write_text(json.dumps(
+            {str(k): round(v, 3) for k, v in found.items()}) + "\n")
+    except OSError as e:
+        raise LogError("cannot write sources %s (%s)"
+                       % (args.out, e.strerror))
+    print("baseline: %d sources" % len(found))
+    for src, gap in found.items():
+        print("  source %d (0x%02X): largest gap %.1f s" % (src, src, gap))
     return 0
 
 
@@ -191,6 +240,7 @@ COMMANDS = {
     "values": (register_values, run_values),
     "frames": (register_frames, run_frames),
     "txcheck": (register_txcheck, run_txcheck),
+    "txbaseline": (register_txbaseline, run_txbaseline),
 }
 
 
