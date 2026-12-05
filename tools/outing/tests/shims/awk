@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Test shim: real awk, or a failure when SHIM_AWK_FAIL is set.
+[ -z "${SHIM_AWK_FAIL:-}" ] || exit 2
+exec /usr/bin/awk "$@"

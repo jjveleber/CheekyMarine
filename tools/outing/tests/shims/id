@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Test shim: `id -u` answers $SHIM_UID (default 0, as under sudo).
+if [ "$*" = "-u" ]; then
+  echo "${SHIM_UID:-0}"
+  exit 0
+fi
+exec /usr/bin/id "$@"
