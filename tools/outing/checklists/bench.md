@@ -51,6 +51,17 @@ vcan named can0 (real adapter unplugged).
       `python3 outing.py values --minutes 2 --ais`
 - [ ] `sudo ./tx-test.sh 240`, answered at the keyboard: five Enters.
       Try Ctrl-C at a prompt once: it must print the restore lines.
+- [ ] Auto mode, run by the Claude session as on the boat (owner
+      decision, 2026-12-05), with `canplayer` still replaying:
+      `sudo -n ./tx-test.sh --auto 240`. Must show the baseline
+      sources, a `sending in 5 s` to `sending in 1 s` countdown
+      before each of the four sends, `live:` and `txcheck: ok` after
+      each, then the restore, census and `tx-test done`.
+- [ ] Auto stop: run it again; during a countdown,
+      `touch ~/outing/tx-stop`. Must print "stop file found", restore
+      and send nothing more. Then `rm ~/outing/tx-stop`.
+- [ ] Auto silent bus: stop `canplayer`, run it again. Must refuse
+      (bus silent, A1 not met) and send nothing. Restart `canplayer`.
 - [ ] `sudo ./listen-only.sh` (on vcan: "vcan: mode switch skipped").
 
 ## Undo
@@ -60,7 +71,8 @@ vcan named can0 (real adapter unplugged).
 - [ ] `sudo systemctl unmask --runtime cheekymarine-can0.service`
 - [ ] Plug the adapter in again; `python3 outing.py status` says
       LISTEN-ONLY.
-- [ ] The vcan run left `tx-test start` and `tx-test end` marks and
-      `tx-test-*.log` files in `~/outing`: delete them.
+- [ ] The vcan runs left `tx-test start`, `tx-test end` and
+      `tx-test abort` marks and `tx-test-*` files in `~/outing`:
+      delete them.
 - [ ] Delete bench marks from `marks.jsonl` if you do not want them in
       the outing timeline.

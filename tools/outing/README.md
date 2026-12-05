@@ -72,13 +72,15 @@ Notes:
   end of the window ("stale Ns" when a value stopped before the end),
   and lists key PGNs with no frames as "missing".
 
-`frames` and `txcheck` are helpers that `tx-test.sh` calls. Do not run
-them by hand.
+`frames`, `txbaseline` and `txcheck` are helpers that `tx-test.sh`
+calls. Do not run them by hand.
 
-## The two sudo scripts: Jeremy only
+## The two sudo scripts
 
 Run by Jeremy in a terminal at the Dell keyboard. The Claude session
-never runs them and never answers their prompts.
+never answers their prompts. One exception (owner decision,
+2026-12-05): the Claude session may run `tx-test.sh --auto` itself
+(below). It never runs the manual mode.
 
 - `sudo ./listen-only.sh`: put can0 back to listen-only from any state.
   Prints `can0: LISTEN-ONLY`, or `NOT listen-only. Pull the adapter USB
@@ -93,6 +95,20 @@ never runs them and never answers their prompts.
   then `tx-test done`. If the restore fails it prints "LISTEN-ONLY
   RESTORE FAILED. PULL THE ADAPTER USB CABLE NOW." as its last line
   and stops: pull the adapter USB cable.
+- `sudo -n ./tx-test.sh --auto 240`: the same test without a terminal
+  or prompts, for the Claude session (FirstMate). It listens 30 s
+  first and keeps every source that sent at least 3 frames as the
+  baseline (none: it refuses, bus silent). Before each send it prints
+  the step, the exact cansend line, then a countdown, one line a
+  second: `sending in 5 s` down to `sending in 1 s`. After each step
+  it checks as the manual mode does, and also that every baseline
+  source is still heard: one silent longer than 10 s (or 3 times its
+  largest baseline gap) stops the test ("dropped"). To stop it:
+  `touch ~/outing/tx-stop` (checked every second of a countdown and
+  after every wait; "stop file found"), or pull the adapter USB
+  cable. A stale `tx-stop` is removed at the start.
+- Any abort or failure after the start writes a `tx-test abort`
+  mark instead of `tx-test end`, in both modes.
 
 ## Where files go
 
@@ -101,8 +117,10 @@ All next to the scripts in `~/outing`, all git-ignored:
 - `marks.jsonl`: the marks
 - `keep/`: copies of closed raw logs
 - `tx-test-<epoch>.log` and `tx-test-<epoch>-baseline.json`: transmit
-  test recording and counters. Owned by the user who ran sudo (the
-  script gives them back), like `marks.jsonl`.
+  test recording and counters. Owned by the user who ran sudo and
+  their group (the script gives them back), like `marks.jsonl`.
+- `tx-test-<epoch>-sources.json`: auto mode baseline sources
+- `tx-stop`: stops an auto mode test (delete it after)
 - `findings.md`: the analyst's running list
 
 The raw logs themselves are n2kd's, in `/var/lib/cheekymarine/rawlog`

@@ -45,28 +45,42 @@ found a free address; no alarms on the Garmin; Jeremy says go.
 - [ ] Photo of the Garmin device list (before).
 - [ ] Free address: `python3 outing.py census --since-mark "breaker on"`
       shows "suggested free address". Window must cover the power cycle.
-- [ ] Hand near the adapter's USB cable.
-- [ ] `sudo ./tx-test.sh 240` (use the suggested address instead of
-      240, range 128 to 251).
-- [ ] Five prompts, each needs its own Enter at the Dell keyboard:
-      mode switch, claim, request product info, request configuration
-      info, request address claims.
+- [ ] Jeremy at the boat, watching the Garmin, hand near the
+      adapter's USB cable.
+- [ ] Jeremy says go. FirstMate (the Claude session) runs, in the
+      background: `sudo -n ./tx-test.sh --auto 240` (use the
+      suggested address instead of 240, range 128 to 251). Owner
+      decision, 2026-12-05.
+- [ ] It listens 30 s for a baseline (refuses if the bus is silent),
+      switches to normal mode, then before each of the four sends
+      (claim, request product info, request configuration info,
+      request address claims) counts down `sending in 5 s` to
+      `sending in 1 s`. FirstMate relays each step.
 - [ ] At the end it restores listen-only, prints a census of the
       test, then `tx-test done`. Then `python3 outing.py status` must
       say LISTEN-ONLY.
+
+Manual mode instead (Jeremy at the Dell keyboard):
+`sudo ./tx-test.sh 240`, five prompts, each needs its own Enter:
+mode switch, then the four sends. Ctrl-C at a prompt aborts.
+FirstMate never runs manual mode and never answers its prompts.
 - [ ] Photo of the Garmin device list (after). A new or lingering entry
       for our device is OK: document it only.
 
-Abort at any step (Ctrl-C): any Garmin alarm, any device dropping off
-the Garmin list, any error counter rising, bus-off, anything you do
-not like. The script restores listen-only itself. Closed terminal or a
-failed check does the same.
+Abort at any step: any Garmin alarm, any device dropping off the
+Garmin list, any error counter rising, bus-off, anything you do not
+like. Auto mode: Jeremy says stop, FirstMate runs
+`touch ~/outing/tx-stop` (stops within a second), or Jeremy pulls the
+adapter USB cable (instant). Manual mode: Ctrl-C. The script restores
+listen-only itself and marks `tx-test abort`. Closed terminal, a
+failed check or a baseline source going silent does the same.
 
 If it prints "PULL THE ADAPTER USB CABLE NOW", or restore is slow:
 pull the adapter's USB cable. To restore by hand: `sudo ./listen-only.sh`.
 
-Logs: `tx-test-<epoch>.log` and a baseline file next to the scripts,
-owned by Jeremy (the script gives them back after sudo).
+Logs: `tx-test-<epoch>.log`, a baseline file and (auto) a sources
+file next to the scripts, owned by Jeremy (the script gives them back
+after sudo).
 
 ## Photos
 

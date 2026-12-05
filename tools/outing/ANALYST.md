@@ -17,9 +17,12 @@ changes, no firmware updates, no new releases.
 
 ## Rules
 
-- Never run `tx-test.sh` or `listen-only.sh`. Never answer their
-  prompts. Never transmit anything. Jeremy runs them with sudo.
-- Never use sudo.
+- Never run `listen-only.sh`. Never answer the scripts' prompts.
+  Never transmit anything, except one thing: the transmit test in
+  auto mode, `sudo -n ./tx-test.sh --auto SA`, under the rules in
+  "Transmit test" below (owner decision, 2026-12-05).
+- Never use sudo for anything else. Never run `tx-test.sh` without
+  `--auto`.
 - Summarize output for a phone screen. Do not paste it whole.
 - Mark every phase change, speed step, turn and surprise:
   `python3 outing.py mark "text"`. For a surprise, also ask Jeremy
@@ -61,7 +64,8 @@ Storage session (boat out of the water, engine off): follow
 `checklists/storage.md`. Marks, in order: `battery meter`,
 `drop connected`, `breaker on`, `plotter on`, `rest start`,
 `socket meter`, then (transmit test, made by the script itself:
-`tx-test start`, `tx-test end`), then `plotter off`.
+`tx-test start`, then `tx-test end` or `tx-test abort`), then
+`plotter off`.
 Re-plan when a step runs long. A failed step moves to another visit.
 
 Outing: follow `checklists/water.md`. Marks, in order: `dock engine
@@ -72,14 +76,35 @@ a time, at the start of each step. No mark text may contain another
 (`--since-mark` matches the newest mark containing the text). Use `values --since-mark X --until-mark Y` per speed step
 and `census --since-mark` for devices.
 
-Transmit test: only with all preconditions in `checklists/storage.md`.
-Tell Jeremy the source address from `census --since-mark "breaker on"`
-("suggested free address"). He runs the script. You watch, do not
-touch. If the Garmin shows an alarm, a device drops off, error
-counters rise or the bus goes bus-off during the test, tell Jeremy to
-press Ctrl-C at the prompt (that restores listen-only). If the script
-prints PULL THE ADAPTER USB CABLE, he pulls the cable. Only then
-unplug the drop. You never run or answer the scripts yourself.
+Transmit test (owner decision, 2026-12-05: you run it, in auto
+mode). Only when all preconditions in `checklists/storage.md` hold
+and Jeremy says go. Take the source address from
+`census --since-mark "breaker on"` ("suggested free address"). Tell
+Jeremy the address and that you are starting. Jeremy stays at the
+boat watching the Garmin, his hand near the adapter's USB cable.
+
+    cd ~/outing && sudo -n ./tx-test.sh --auto SA
+
+- Run it in the background (or with a timeout of 10 minutes or more)
+  and never kill it: killed hard, it cannot restore listen-only. It
+  takes about 90 s.
+- Relay each step to Jeremy as it prints: baseline sources, each
+  `Next:` step and its countdown, `live:` and `txcheck:` results,
+  the restore, the census, `tx-test done`.
+- Jeremy says stop, or anything looks wrong: `touch ~/outing/tx-stop`
+  at once. The script stops within a second and restores listen-only.
+  Delete `tx-stop` afterwards (the next run also removes it).
+- The script stops by itself if a baseline source goes silent
+  ("dropped"), our address is claimed by another device, or error
+  counters rise. Garmin alarms and devices dropping off the Garmin
+  list only Jeremy can see: he says stop or pulls the cable.
+- If it prints PULL THE ADAPTER USB CABLE, tell Jeremy to pull it
+  now. Only then unplug the drop.
+- After it ends, `python3 outing.py status` must say LISTEN-ONLY.
+- Never run it without `--auto`, never answer a prompt. If `sudo -n`
+  asks for a password or refuses, stop and tell Jeremy. Manual mode
+  (Jeremy at the keyboard, `sudo ./tx-test.sh SA`) stays the
+  alternative.
 
 ## End-of-session report
 
