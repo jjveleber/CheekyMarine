@@ -85,6 +85,12 @@ boat watching the Garmin, his hand near the adapter's USB cable.
 
     cd ~/outing && sudo -n ./tx-test.sh --auto SA
 
+- Auto mode depends on passwordless sudo, which stays ON for the
+  trailer session (owner decision, Jeremy, 2026-12-05; a narrow
+  sudoers rule comes later). If `sudo -n` refuses or asks for a
+  password, nothing was sent: stop and tell Jeremy.
+- Type the sudo line exactly as above. Never pass environment
+  variables on it: no `TX_*`, no `VAR=value` of any kind.
 - Run it in the background (or with a timeout of 10 minutes or more)
   and never kill it: killed hard, it cannot restore listen-only. It
   takes about 90 s.
@@ -92,17 +98,21 @@ boat watching the Garmin, his hand near the adapter's USB cable.
   `Next:` step and its countdown, `live:` and `txcheck:` results,
   the restore, the census, `tx-test done`.
 - Jeremy says stop, or anything looks wrong: `touch ~/outing/tx-stop`
-  at once. The script stops within a second and restores listen-only.
+  at once. The script stops within about a second, during a
+  countdown or a wait, and restores listen-only. The first output line
+  names the stop file; touch that path if it is not ~/outing.
   Delete `tx-stop` afterwards (the next run also removes it).
 - The script stops by itself if a baseline source goes silent
   ("dropped"), our address is claimed by another device, or error
-  counters rise. Garmin alarms and devices dropping off the Garmin
-  list only Jeremy can see: he says stop or pulls the cable.
+  counters rise. It refuses before sending anything if the bus is
+  silent or our address was heard in the baseline ("pick another").
+  Tell Jeremy; a rerun needs a fresh census address and his go.
+  Garmin alarms and devices dropping off the Garmin list only Jeremy
+  can see: he says stop or pulls the cable.
 - If it prints PULL THE ADAPTER USB CABLE, tell Jeremy to pull it
   now. Only then unplug the drop.
 - After it ends, `python3 outing.py status` must say LISTEN-ONLY.
-- Never run it without `--auto`, never answer a prompt. If `sudo -n`
-  asks for a password or refuses, stop and tell Jeremy. Manual mode
+- Never run it without `--auto`, never answer a prompt. Manual mode
   (Jeremy at the keyboard, `sudo ./tx-test.sh SA`) stays the
   alternative.
 

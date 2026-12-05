@@ -209,7 +209,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("live: all 1 baseline sources heard", out)
         self.assertTrue(out.endswith("txcheck: ok\n"))
 
-    def baseline_cli(self, log_text):
+    def baseline_cli(self, log_text, *extra):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         log = Path(d.name) / "t.log"
@@ -217,7 +217,7 @@ class CliTest(unittest.TestCase):
         out_file = Path(d.name) / "live.json"
         rc, out = self.run_cli("txbaseline", "--log", str(log),
                                "--since", "100", "--until", "130",
-                               "--out", str(out_file))
+                               "--out", str(out_file), *extra)
         return rc, out, out_file
 
     def test_txbaseline_writes_sources(self):
@@ -228,6 +228,32 @@ class CliTest(unittest.TestCase):
         self.assertEqual(json.loads(f.read_text()), {"35": 2.0})
         self.assertIn("35 (0x23)", out)
         self.assertTrue(all(len(x) <= 72 for x in out.splitlines()))
+
+    def test_txbaseline_refuses_our_address(self):
+        log = "".join("(%.1f) can0 09F801%02X#01\n" % (t, s)
+                      for t in (101.0, 102.0, 103.0) for s in (35, 240))
+        rc, out, f = self.baseline_cli(log, "--sa", "240")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("address 240 (0xF0) heard in baseline", out)
+        self.assertFalse(f.exists())
+
+    def test_txbaseline_one_frame_from_our_address_refuses(self):
+        log = "".join("(%.1f) can0 09F80123#01\n" % t
+                      for t in (101.0, 102.0, 103.0))
+        log += "(104.0) can0 09F801F0#01\n"
+        rc, out, f = self.baseline_cli(log, "--sa", "240")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("heard in baseline", out)
+
+    def test_txbaseline_leaves_our_address_out(self):
+        # frames from SA outside the period: not in the liveness set
+        log = "".join("(%.1f) can0 09F801%02X#01\n" % (t, s)
+                      for t in (101.0, 102.0, 103.0) for s in (35,))
+        log += "".join("(%.1f) can0 09F801F0#01\n" % t
+                       for t in (131.0, 132.0, 133.0))
+        rc, out, f = self.baseline_cli(log, "--sa", "240")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(f.read_text()), {"35": 1.0})
 
     def test_txbaseline_silent_bus(self):
         rc, out, f = self.baseline_cli("(101.0) can0 09F80123#01\n")

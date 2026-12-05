@@ -208,11 +208,20 @@ def register_txbaseline(sub):
     p.add_argument("--since", type=float, required=True, metavar="T")
     p.add_argument("--until", type=float, required=True, metavar="T")
     p.add_argument("--out", required=True, metavar="FILE")
+    p.add_argument("--sa", type=int, metavar="N",
+                   help="our address: refuse if heard, never a source")
 
 
 def run_txbaseline(args):
-    found = txframes.baseline_sources(
-        txframes.read_frames(Path(args.log)), args.since, args.until)
+    frames = txframes.read_frames(Path(args.log))
+    if args.sa is not None and any(
+            fr.src == args.sa and args.since <= fr.ts <= args.until
+            for fr in frames):
+        print("address %d (0x%02X) heard in baseline, pick another"
+              % (args.sa, args.sa))
+        return 1
+    found = txframes.baseline_sources(frames, args.since, args.until)
+    found.pop(args.sa, None)
     if not found:
         print("baseline: no source sent %d frames in %.0f s"
               % (txframes.BASELINE_MIN_FRAMES, args.until - args.since))

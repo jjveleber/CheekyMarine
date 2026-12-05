@@ -98,15 +98,20 @@ never answers their prompts. One exception (owner decision,
 - `sudo -n ./tx-test.sh --auto 240`: the same test without a terminal
   or prompts, for the Claude session (FirstMate). It listens 30 s
   first and keeps every source that sent at least 3 frames as the
-  baseline (none: it refuses, bus silent). Before each send it prints
+  baseline (none: it refuses, bus silent). It also refuses if our
+  address sent anything in the baseline. Before each send it prints
   the step, the exact cansend line, then a countdown, one line a
   second: `sending in 5 s` down to `sending in 1 s`. After each step
-  it checks as the manual mode does, and also that every baseline
-  source is still heard: one silent longer than 10 s (or 3 times its
-  largest baseline gap) stops the test ("dropped"). To stop it:
-  `touch ~/outing/tx-stop` (checked every second of a countdown and
-  after every wait; "stop file found"), or pull the adapter USB
-  cable. A stale `tx-stop` is removed at the start.
+  and again right before each send it checks as the manual mode
+  does, and also that every baseline source is still heard: one
+  silent longer than 10 s (or 3 times its largest baseline gap)
+  stops the test ("dropped"). To stop it:
+  `touch ~/outing/tx-stop` (checked every second, in countdowns and
+  waits alike: stops within about a second, "stop file found"), or
+  pull the adapter USB cable (instant). It prints the stop file path
+  at the start and removes a stale `tx-stop`. Auto mode needs
+  passwordless sudo, ON for now (owner decision, 2026-12-05); never
+  pass environment variables on its sudo line. See `ANALYST.md`.
 - Any abort or failure after the start writes a `tx-test abort`
   mark instead of `tx-test end`, in both modes.
 

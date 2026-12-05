@@ -76,11 +76,13 @@ STARTED=0  # the tx-test start mark is written
 DONE=0     # all four frames sent and checked
 
 restore() {
+  # Ignore signals before the guard: a second signal must not find
+  # RESTORED=1 and exit before listen-only is back.
+  trap '' INT TERM HUP PIPE
   [ "$RESTORED" = 0 ] || return 0
   RESTORED=1
   # Never let a dead terminal (echo fails) or a signal stop the restore.
   set +e
-  trap '' INT TERM HUP PIPE
   echo
   echo "Restoring listen-only on $IFACE"
   "$HERE/listen-only.sh" || RESTORE_FAILED=1
@@ -131,9 +133,25 @@ countdown() {  # auto: one line a second, stop file checked each tick
   stop_check
   for ((i = PRESEND; i > 0; i--)); do
     echo "sending in $i s"
-    sleep 1
+    sleep 1 & wait $!
     stop_check
   done
+}
+
+pause() {  # pause SECONDS; auto: 1 s steps, stop file checked each
+  if [ "$AUTO" = 0 ]; then
+    sleep "$1"
+    return
+  fi
+  local left="$1" step
+  # `sleep & wait` lets a trap run at once, not after the sleep.
+  while step=$(awk -v l="$left" \
+      'BEGIN { if (l <= 0) exit 1; print (l > 1) ? 1 : l }'); do
+    sleep "$step" & wait $!
+    left=$(awk -v l="$left" -v s="$step" 'BEGIN { print l - s }')
+    stop_check
+  done
+  stop_check
 }
 
 next_step() {  # next_step DESCRIPTION [CANSEND LINE]
@@ -146,6 +164,7 @@ next_step() {  # next_step DESCRIPTION [CANSEND LINE]
   if [ -n "${2:-}" ]; then
     echo "  cansend $IFACE $2"
     countdown
+    check  # liveness and claims again, right before the send
   else
     stop_check
   fi
@@ -159,13 +178,18 @@ check() {  # always from the start of normal mode: no blind gaps
     || die "txcheck found problems: stopping, restoring listen-only"
 }
 
-if [ "$AUTO" = 1 ] && [ -e "$STOP" ]; then
-  rm -f "$STOP"
-  echo "removed stale stop file tx-stop"
+if [ "$AUTO" = 1 ]; then
+  echo "stop file: $STOP"
+  if [ -e "$STOP" ]; then
+    rm -f "$STOP"
+    echo "removed stale stop file tx-stop"
+  fi
+  [ "$PRESEND" -ge 3 ] \
+    || echo "warning: countdown $PRESEND s (test setting), under 3 s"
 fi
 
+STARTED=1  # before the mark: an abort mark without a start is harmless
 "${OUT[@]}" mark "tx-test start"
-STARTED=1
 T0=$(date +%s.%N)
 candump -L "$IFACE" > "$LOG" &
 CANDUMP_PID=$!
@@ -176,10 +200,9 @@ ip -j -d -s link show "$IFACE" > "$BASELINE"
 
 if [ "$AUTO" = 1 ]; then
   echo "Listening $BASELINE_S s for the baseline, nothing sent"
-  sleep "$BASELINE_S"
-  stop_check
+  pause "$BASELINE_S"
   "${OUT[@]}" txbaseline --log "$LOG" --since "$T0" \
-    --until "$(date +%s.%N)" --out "$SOURCES" \
+    --until "$(date +%s.%N)" --out "$SOURCES" --sa "$SA" \
     || die "refused: no baseline, nothing sent (see above)"
 fi
 
@@ -191,7 +214,7 @@ if [ "$VCAN" = 0 ]; then
   ip link set "$IFACE" up
 fi
 echo "Waiting $WAIT_NORMAL s, nothing sent"
-sleep "$WAIT_NORMAL"
+pause "$WAIT_NORMAL"
 stop_check
 check
 
@@ -206,7 +229,7 @@ for row in "${FRAMES[@]}"; do
   cansend "$IFACE" "$frame"
   if [ "$n" = 1 ]; then wait_s="$WAIT_CLAIM"; else wait_s="$WAIT_REQUEST"; fi
   [ "$AUTO" = 0 ] || echo "sent; waiting $wait_s s"
-  sleep "$wait_s"
+  pause "$wait_s"
   stop_check
   check
 done
@@ -214,9 +237,10 @@ done
 DONE=1
 restore
 [ "$RESTORE_FAILED" = 0 ] || exit 1
+# Still ignoring signals (restore): the end mark is always written.
+"${OUT[@]}" mark "tx-test end"
 trap - INT TERM HUP  # back in listen-only: Ctrl-C may stop the census
 echo
 "${OUT[@]}" census --since-mark "tx-test start" \
   || echo "census failed (see above); the test itself is done"
-"${OUT[@]}" mark "tx-test end"
 echo "tx-test done"

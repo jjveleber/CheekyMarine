@@ -47,11 +47,17 @@ found a free address; no alarms on the Garmin; Jeremy says go.
       shows "suggested free address". Window must cover the power cycle.
 - [ ] Jeremy at the boat, watching the Garmin, hand near the
       adapter's USB cable.
+- [ ] Passwordless sudo is still ON on CapnButts (owner decision,
+      2026-12-05: auto mode depends on it; a narrow sudoers rule
+      comes later).
 - [ ] Jeremy says go. FirstMate (the Claude session) runs, in the
       background: `sudo -n ./tx-test.sh --auto 240` (use the
       suggested address instead of 240, range 128 to 251). Owner
-      decision, 2026-12-05.
-- [ ] It listens 30 s for a baseline (refuses if the bus is silent),
+      decision, 2026-12-05. Exactly that line: no environment
+      variables (no `TX_*`, no `VAR=value`). If `sudo -n` refuses,
+      nothing was sent: FirstMate stops and tells Jeremy.
+- [ ] It listens 30 s for a baseline (refuses if the bus is silent
+      or our address is heard),
       switches to normal mode, then before each of the four sends
       (claim, request product info, request configuration info,
       request address claims) counts down `sending in 5 s` to
@@ -59,18 +65,19 @@ found a free address; no alarms on the Garmin; Jeremy says go.
 - [ ] At the end it restores listen-only, prints a census of the
       test, then `tx-test done`. Then `python3 outing.py status` must
       say LISTEN-ONLY.
+- [ ] Photo of the Garmin device list (after). A new or lingering entry
+      for our device is OK: document it only.
 
 Manual mode instead (Jeremy at the Dell keyboard):
 `sudo ./tx-test.sh 240`, five prompts, each needs its own Enter:
 mode switch, then the four sends. Ctrl-C at a prompt aborts.
 FirstMate never runs manual mode and never answers its prompts.
-- [ ] Photo of the Garmin device list (after). A new or lingering entry
-      for our device is OK: document it only.
 
 Abort at any step: any Garmin alarm, any device dropping off the
 Garmin list, any error counter rising, bus-off, anything you do not
 like. Auto mode: Jeremy says stop, FirstMate runs
-`touch ~/outing/tx-stop` (stops within a second), or Jeremy pulls the
+`touch ~/outing/tx-stop` (stops within about a second, in a
+countdown or a wait), or Jeremy pulls the
 adapter USB cable (instant). Manual mode: Ctrl-C. The script restores
 listen-only itself and marks `tx-test abort`. Closed terminal, a
 failed check or a baseline source going silent does the same.

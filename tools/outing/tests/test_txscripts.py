@@ -509,6 +509,7 @@ class AutoTest(ScriptCase):
             ["bash", str(TOOLS / "tx-test.sh"), "--auto", str(sa)],
             cwd=TOOLS, env=self.env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.proc = p
         out = b""
         done = 0
         deadline = time.time() + LIMIT
@@ -571,8 +572,11 @@ class AutoTest(ScriptCase):
         self.assertEqual(out.count("sending in"), 8, out)
         self.assertNotIn(PROMPT, out)
         self.assertIn("source 35 (0x23)", out)
+        # after normal mode, then before and after each of the 4 sends
         self.assertEqual(out.count("live: all 1 baseline sources heard"),
-                         5, out)
+                         9, out)
+        self.assertIn("stop file: %s" % (self.tmp / "tx-stop"), out)
+        self.assertIn("warning: countdown 2 s", out)
         self.assertLess(out.index("Restoring listen-only"),
                         out.index("suggested free address"))
         self.assertIn("tx-test done", out)
@@ -669,8 +673,9 @@ class AutoTest(ScriptCase):
             lambda: (self.tmp / "inject").write_text("x")))
         self.assertEqual(rc, 1, out)
         self.assertIn("address 240 claimed by another device", out)
-        self.assertEqual(self.cansends(), [frames(240)[0][1],
-                                           frames(240)[1][1]])
+        # injected during the countdown: the check before the send
+        # catches it, so request 126996 never goes out
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
         self.assert_aborted()
 
     def test_auto_counter_rise_aborts(self):
@@ -690,6 +695,68 @@ class AutoTest(ScriptCase):
         self.assertIn("listen-only off", " ".join(self.sets()))
         self.assertEqual(self.cansends(), [])
         self.assert_restored()
+
+    def test_auto_refuses_when_sa_heard_in_baseline(self):
+        self.env["SHIM_BEAT_SRC"] = "F0"
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("address 240 (0xF0) heard in baseline", out)
+        self.assertNotIn("listen-only off", " ".join(self.sets()))
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_rechecks_liveness_before_send(self):
+        # the source stops during the claim countdown: the check right
+        # before the send sees it dropped, so nothing is sent
+        self.env.update(SHIM_BEAT="25", TX_PRESEND_S="13")
+        rc, out = self.auto()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("source 35 (0x23) dropped", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def stop_within(self, trigger, **env):
+        """Create tx-stop when a line contains trigger; the script must
+        exit within about a second. Returns (status, output)."""
+        self.env.update(env)
+        made = []
+
+        def on_line(line):
+            if trigger in line and not made:
+                (self.tmp / "tx-stop").write_text("")
+                made.append(time.time())
+        rc, out = self.auto(on_line=on_line)
+        self.assertTrue(made, out)
+        self.assertLess(time.time() - made[0], 3.0, out)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("stop file found", out)
+        self.assert_aborted()
+        return rc, out
+
+    def test_auto_stop_file_during_baseline(self):
+        self.stop_within("for the baseline", TX_BASELINE_S="8")
+        self.assertNotIn("listen-only off", " ".join(self.sets()))
+        self.assertEqual(self.cansends(), [])
+
+    def test_auto_stop_file_during_wait_after_send(self):
+        self.stop_within("sent; waiting 8 s", TX_WAIT_CLAIM="8")
+        self.assertEqual(self.cansends(), [frames(240)[0][1]])
+
+    def test_auto_sigterm_restores(self):
+        self.env["TX_WAIT_NORMAL"] = "8"
+        sent = []
+
+        def on_line(line):
+            if line.startswith("Waiting 8 s") and not sent:
+                sent.append(time.time())
+                self.proc.send_signal(signal.SIGTERM)
+        rc, out = self.auto(on_line=on_line)
+        self.assertEqual(rc, 143, out)
+        self.assertLess(time.time() - sent[0], 3.0, out)
+        self.assertEqual(self.cansends(), [])
+        on = [s for s in self.sets() if "listen-only on" in s]
+        self.assertEqual(len(on), 1, "restore must run once")
+        self.assert_aborted()
 
     def test_auto_restore_failure_is_loud(self):
         self.env["SHIM_STUCK"] = "1"
