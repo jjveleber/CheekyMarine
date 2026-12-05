@@ -215,12 +215,20 @@ if [ "$AUTO" = 1 ]; then
 fi
 
 next_step "switch $IFACE to normal mode (can transmit and ack)"
-SINCE=$(date +%s.%N)
 if [ "$VCAN" = 0 ]; then
+  # Taking the interface down ends candump (read: Network is down), so
+  # stop it first and start a new one on the same log after the up.
+  kill "$CANDUMP_PID" 2>/dev/null || true
+  wait "$CANDUMP_PID" 2>/dev/null || true
   ip link set "$IFACE" down
   ip link set "$IFACE" type can bitrate 250000 listen-only off
   ip link set "$IFACE" up
+  candump -L "$IFACE" >> "$LOG" &
+  CANDUMP_PID=$!
+  sleep 0.5
+  kill -0 "$CANDUMP_PID" 2>/dev/null || die "candump did not restart"
 fi
+SINCE=$(date +%s.%N)
 echo "Waiting $WAIT_NORMAL s, nothing sent"
 pause "$WAIT_NORMAL"
 stop_check

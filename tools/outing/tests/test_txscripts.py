@@ -668,6 +668,7 @@ class AutoTest(ScriptCase):
         self.assertEqual(len(self.cansends()), 4)
 
     def test_auto_foreign_claim_aborts(self):
+        self.env["TX_PRESEND_S"] = "1"  # a real countdown to inject in
         rc, out = self.auto(on_line=self.when(
             "Next: request 126996",
             lambda: (self.tmp / "inject").write_text("x")))

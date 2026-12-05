@@ -6,6 +6,15 @@ echo "ip $*" >> "$SHIM_DIR/ip.log"
 fix="$(dirname "$0")/../fixtures"
 case "$*" in
   "link set "*)
+    # Like the real gs_usb adapter: taking a can interface down ends a
+    # running candump (read: Network is down).
+    case "$*" in
+      *" down")
+        if [ "$kind" = can ] && [ -f "$SHIM_DIR/candump.pid" ]; then
+          kill "$(cat "$SHIM_DIR/candump.pid")" 2>/dev/null || true
+        fi
+        ;;
+    esac
     case "$*" in
       *"listen-only on"*) [ -n "${SHIM_STUCK:-}" ] || mode=listen ;;
       *"listen-only off"*) mode=normal ;;
