@@ -13,6 +13,12 @@ case "$*" in
     printf 'kind=%s\nmode=%s\n' "$kind" "$mode" > "$SHIM_DIR/state"
     ;;
   "-j -d -s link show "*)
+    # SHIM_STOP_AT_IPJ=N: create tx-stop during the Nth counters read
+    # (status is 1, the script's baseline read 2, each txcheck one)
+    if [ -n "${SHIM_STOP_AT_IPJ:-}" ] && [ "$(grep -c '^ip -j' \
+        "$SHIM_DIR/ip.log")" = "$SHIM_STOP_AT_IPJ" ]; then
+      : > "$SHIM_DIR/tx-stop"
+    fi
     if [ "$kind" = vcan ]; then
       cat "$fix/ip-vcan.json"
     elif [ "$mode" = listen ]; then

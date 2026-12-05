@@ -144,11 +144,18 @@ pause() {  # pause SECONDS; auto: 1 s steps, stop file checked each
     return
   fi
   local left="$1" step
+  local bad="pause failed: stopping, restoring listen-only"
   # `sleep & wait` lets a trap run at once, not after the sleep.
-  while step=$(awk -v l="$left" \
-      'BEGIN { if (l <= 0) exit 1; print (l > 1) ? 1 : l }'); do
+  # Fail closed: an awk failure must never skip the wait.
+  while :; do
+    step=$(awk -v l="$left" \
+      'BEGIN { print (l <= 0) ? "done" : (l > 1) ? 1 : l }') \
+      || die "$bad"
+    [ "$step" != done ] || break
+    [ -n "$step" ] || die "$bad"
     sleep "$step" & wait $!
-    left=$(awk -v l="$left" -v s="$step" 'BEGIN { print l - s }')
+    left=$(awk -v l="$left" -v s="$step" 'BEGIN { print l - s }') \
+      || die "$bad"
     stop_check
   done
   stop_check
@@ -165,6 +172,7 @@ next_step() {  # next_step DESCRIPTION [CANSEND LINE]
     echo "  cansend $IFACE $2"
     countdown
     check  # liveness and claims again, right before the send
+    stop_check  # a stop during that check: still no send
   else
     stop_check
   fi

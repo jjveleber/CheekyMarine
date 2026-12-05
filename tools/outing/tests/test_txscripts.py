@@ -715,6 +715,28 @@ class AutoTest(ScriptCase):
         self.assertEqual(self.cansends(), [])
         self.assert_aborted()
 
+    def test_auto_stop_file_during_presend_check(self):
+        # counters reads: 1 status, 2 script baseline, 3 txcheck after
+        # normal mode, 4 the check right before the claim: tx-stop
+        # appears while that txcheck runs, after the countdown's last
+        # stop check
+        self.env["SHIM_STOP_AT_IPJ"] = "4"
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("stop file found", out)
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
+    def test_auto_pause_failure_aborts(self):
+        # awk fails inside pause: fail closed, never skip the wait
+        self.env["SHIM_AWK_FAIL"] = "1"
+        rc, out = self.auto()
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("pause failed", out)
+        self.assertNotIn("listen-only off", " ".join(self.sets()))
+        self.assertEqual(self.cansends(), [])
+        self.assert_aborted()
+
     def stop_within(self, trigger, **env):
         """Create tx-stop when a line contains trigger; the script must
         exit within about a second. Returns (status, output)."""
