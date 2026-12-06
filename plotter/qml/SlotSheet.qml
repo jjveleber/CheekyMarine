@@ -116,14 +116,15 @@ Rectangle {
                 spacing: Units.mm(1.5)
                 Heading { text: "Field" }
                 Grid {
-                    columns: 3
+                    // Four columns (three rows) where they fit beside Show and Size, else three.
+                    columns: scroller.width >= Units.mm(52) + 4 * Units.mm(28.5) ? 4 : 3
                     spacing: Units.mm(1.5)
                     Repeater {
                         model: sheet.fieldChoices
                         BigButton {
                             required property var modelData
                             objectName: "choice-field-" + modelData.name
-                            width: Units.mm(30)
+                            width: Units.mm(27)
                             text: modelData.label
                             highlighted: sheet.field === modelData.name
                             onClicked: sheet.changed(sheet.on, modelData.name, sheet.sizeMm)
