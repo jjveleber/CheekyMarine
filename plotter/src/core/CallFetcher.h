@@ -1,0 +1,73 @@
+#pragma once
+#include <QByteArray>
+#include <QDateTime>
+#include <QHash>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <functional>
+
+class CallStore;
+class QNetworkAccessManager;
+
+// One GET at a time, answered through a callback. Header names in a Reply are lower case.
+class HttpGetter {
+public:
+    struct Reply {
+        int status = 0;
+        QByteArray body;
+        QHash<QByteArray, QByteArray> headers;
+        QString error; // set when the request did not complete
+    };
+    virtual ~HttpGetter() = default;
+    virtual void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) = 0;
+};
+
+// Qt does not set Accept-Encoding off, so it adds gzip and inflates the body itself.
+class QtHttpGetter : public HttpGetter {
+public:
+    QtHttpGetter();
+    ~QtHttpGetter() override;
+    void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) override;
+
+private:
+    QNetworkAccessManager* m_nam;
+};
+
+// Keeps the CallStore current from wa-creel (spec 6.2): state first, areas when missing, unknown ids or a day old.
+class CallFetcher : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString lastResult READ lastResult NOTIFY lastResultChanged)
+    Q_PROPERTY(QDateTime lastCheck READ lastCheck NOTIFY lastResultChanged)
+public:
+    static constexpr int kIntervalMs = 15 * 60 * 1000;
+    CallFetcher(HttpGetter& http, CallStore& store, std::function<QDateTime()> now, QObject* parent = nullptr);
+
+    void setBaseUrl(const QUrl& base) { m_base = base; }
+    void start(); // one check now, then every kIntervalMs
+    Q_INVOKABLE void updateNow(); // a check now; ignored while one is running
+    QString lastResult() const { return m_result; }
+    QDateTime lastCheck() const;
+
+signals:
+    void callChanged(); // a new state or areas file was saved
+    void lastResultChanged();
+
+private:
+    void onState(const HttpGetter::Reply& r);
+    void fetchAreas();
+    void onAreas(const HttpGetter::Reply& r);
+    bool areasNeeded() const;
+    void finish(const QString& result);
+
+    HttpGetter& m_http;
+    CallStore& m_store;
+    std::function<QDateTime()> m_now;
+    QUrl m_base;
+    QTimer m_timer;
+    QString m_result;
+    bool m_running = false;
+    bool m_changed = false;
+    QString m_stateResult; // result line for the state step, kept while areas run
+};

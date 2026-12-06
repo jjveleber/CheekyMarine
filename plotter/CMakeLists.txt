@@ -55,7 +55,8 @@ add_library(plottercore STATIC
     src/core/CallData.cpp
     src/core/CallModel.cpp
     src/core/CallDay.cpp
-    src/core/CallStore.cpp)
+    src/core/CallStore.cpp
+    src/core/CallFetcher.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
@@ -110,6 +111,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_callmodel tests/tst_callmodel.cpp)
     plotter_add_test(tst_callday tests/tst_callday.cpp)
     plotter_add_test(tst_callstore tests/tst_callstore.cpp)
+    plotter_add_test(tst_callfetcher tests/tst_callfetcher.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
