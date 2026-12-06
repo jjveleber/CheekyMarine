@@ -38,7 +38,7 @@ QList<SlotConfig> slotsFromJson(const QJsonArray& json);
 QString slotIdName(SlotId id);
 std::optional<SlotId> slotIdFromName(QStringView name);
 std::optional<SlotSize> slotSizeFromName(QStringView name);
-// Short UI label of a field: "Depth", "SOG", "STW", "COG", "HDG", "Water temp", "Position", "Time", "RPM".
+// Short UI label of a field: "Depth", "SOG", "STW", "COG", "HDG", "Water temp", "Position", "Time", "RPM", "Area", "Call", "Bottom speed".
 QString fieldLabel(Field field);
 // The widest text formatValue can produce for the field, one string per line (Position has two
 // lines), for sizing a cell before any value is known.

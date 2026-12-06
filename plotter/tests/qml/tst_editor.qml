@@ -443,6 +443,23 @@ TestCase {
             for (const id of ["TL", "BL"]) out.push(Object.assign({}, c, { tag: c.tag + " " + id, id: id }))
         return out
     }
+    function test_slotFieldLabelsNotTruncated(data) {
+        fixture.settings.panelDiagonalIn = data.diagIn
+        const main = makeMain(data.w, data.h)
+        main.editView("shipped-nav")
+        mouseClick(m(main, "slot-TL"))
+        const sheet = find(m(main, "viewEditor"), "slotSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const choices = H.findAll(sheet, it => it.isBigButton === true && it.visible
+                                                && (it.objectName || "").indexOf("choice-field-") === 0)
+        compare(choices.length, 12)
+        for (const b of choices)
+            verify(!b.contentItem.truncated, b.objectName + " label is cut: " + b.text)
+    }
+    function test_slotFieldLabelsNotTruncated_data() {
+        return [{ tag: "1024x600", w: 1024, h: 600, diagIn: 10.1 }, { tag: "1280x800", w: 1280, h: 800, diagIn: 10.1 }]
+    }
     function test_slotSheetControlsApart(data) {
         fixture.settings.panelDiagonalIn = data.diagIn
         const main = makeMain(data.w, data.h)

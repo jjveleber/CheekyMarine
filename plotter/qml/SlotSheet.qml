@@ -117,14 +117,18 @@ Rectangle {
                 Heading { text: "Field" }
                 Grid {
                     // Four columns (three rows) where they fit beside Show and Size, else three.
-                    columns: scroller.width >= Units.mm(52) + 4 * Units.mm(28.5) ? 4 : 3
+                    columns: scroller.width >= Units.mm(52) + 4 * Units.mm(29.5) ? 4 : 3
                     spacing: Units.mm(1.5)
                     Repeater {
                         model: sheet.fieldChoices
                         BigButton {
                             required property var modelData
                             objectName: "choice-field-" + modelData.name
-                            width: Units.mm(27)
+                            width: Units.mm(28)
+                            // 3.5 mm text and 1 mm side padding leave 26 mm: "Bottom speed" (about 24.5 mm) fits whole.
+                            font.pixelSize: Units.mm(3.5)
+                            leftPadding: Units.mm(1)
+                            rightPadding: Units.mm(1)
                             text: modelData.label
                             highlighted: sheet.field === modelData.name
                             onClicked: sheet.changed(sheet.on, modelData.name, sheet.sizeMm)

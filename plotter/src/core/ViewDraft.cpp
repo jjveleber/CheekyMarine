@@ -70,14 +70,14 @@ void DraftSlotsModel::setFishingCall(FishingCall* call) {
     if (call == m_call) return;
     if (m_call) disconnect(m_call, nullptr, this, nullptr);
     m_call = call;
+    const auto refresh = [this] {
+        if (!m_slots.isEmpty()) emit dataChanged(index(0), index(int(m_slots.size()) - 1), {FormattedRole, UnitRole});
+    };
     if (m_call) {
-        const auto refresh = [this] {
-            if (!m_slots.isEmpty()) emit dataChanged(index(0), index(int(m_slots.size()) - 1), {FormattedRole, UnitRole});
-        };
         connect(m_call, &FishingCall::changed, this, refresh);
         connect(m_call, &FishingCall::timeChanged, this, refresh);
     }
-    if (!m_slots.isEmpty()) emit dataChanged(index(0), index(int(m_slots.size()) - 1), {FormattedRole, UnitRole});
+    refresh();
 }
 
 DraftCellsModel::DraftCellsModel(VesselModel& vessel, Settings& settings, QObject* parent)
