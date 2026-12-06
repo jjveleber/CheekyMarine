@@ -19,7 +19,8 @@ import QtQuick.Controls.Basic
 // With a fishing call (`call`, and the view's call on) the day bar sits at the screen edge, then the
 // notice, then the slot bar, each shrinking the chart in that order (spec 6.5); in "tap" mode a
 // round clock button on the chart side of that edge opens it. The call's age chip is with the
-// top-center chips.
+// top-center chips. A tap on an area (areas shown) or on a live slot showing the Area field opens
+// the area sheet on the right; a tap on the chart outside it, or its X, closes it.
 Item {
     id: page
     required property QtObject chart   // ChartController
@@ -48,6 +49,20 @@ Item {
     readonly property real callBarHeight: dayBar.visible ? dayBar.height : 0
     readonly property real callTop: callBarTop ? callBarHeight : 0
     readonly property real callBottom: callBarTop ? 0 : callBarHeight
+    // Area taps on the chart: the call on and its areas shown.
+    readonly property bool areasTappable: callOn && draft.call.areas !== "hide"
+    property string sheetArea: ""      // the area whose sheet is open, "" = none
+    function openArea(id) {
+        if (!callOn || id === "") return
+        sheetArea = id
+        chart.setCallSelected(id)
+    }
+    function closeArea() {
+        if (sheetArea === "") return
+        sheetArea = ""
+        chart.setCallSelected("")
+    }
+    onCallOnChanged: if (!callOn) closeArea()
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0
@@ -134,6 +149,11 @@ Item {
             const s = page.slotAt(point.position)
             if (s) page.slotHeld(s.slotId)
         }
+        // A plain tap on a live slot showing the Area field opens the sheet for the own ship's area.
+        onTapped: (eventPoint) => {
+            const s = page.slotAt(eventPoint.position)
+            if (s && s.field === "area" && page.callOn) page.openArea(page.call.areaForSheet())
+        }
     }
 
     Item {
@@ -180,12 +200,26 @@ Item {
             }
         }
         // A tap (not a pan) picks the nearest AIS target within 8 mm; a miss changes nothing and is
-        // a plain tap. A hold as long as the slot hold is no tap.
+        // a plain tap, unless it is on a fishing area (areas shown), which opens the area sheet; a tap
+        // that is not on an area closes an open sheet. A hold as long as the slot hold is no tap.
         TapHandler {
             longPressThreshold: 0.6
             onTapped: (eventPoint) => {
                 const target = page.chart.targetAt(eventPoint.position, Units.mm(8))
-                if (target === undefined || target === null) page.plainTap()
+                if (target === undefined || target === null) {
+                    let area = ""
+                    if (page.areasTappable) {
+                        const c = page.chart.coordinateAt(eventPoint.position)
+                        area = page.call.areaAt(c.lat, c.lon)
+                    }
+                    if (area !== "") page.openArea(area)
+                    else {
+                        page.closeArea()
+                        page.plainTap()
+                    }
+                } else {
+                    page.closeArea()
+                }
                 page.chart.selectAt(eventPoint.position, Units.mm(8))
             }
         }
@@ -465,6 +499,18 @@ Item {
         y: page.aisFreeRect.y
         info: page.chart.aisSelection
         onClosed: page.chart.clearTarget()
+    }
+
+    AreaSheet {
+        id: areaSheet
+        // From the right, between the bars, at most half the chart wide.
+        call: page.call
+        areaId: page.sheetArea
+        width: Math.min(Units.mm(90), (page.width - page.barInset - page.rightBarInset) / 2)
+        x: page.width - page.barInset - page.rightBarInset - width
+        y: cornerArea.y - page.margin
+        height: cornerArea.height + 2 * page.margin
+        onClosed: page.closeArea()
     }
 
     LegendSheet {

@@ -30,8 +30,12 @@ TestCase {
         property var zooms: [] // zoomBy calls: log2 deltas
         property var target: undefined // what targetAt resolves
         function targetAt(p, r) { return target }
-        function selectAt(p, r) {}
+        function selectAt(p, r) { selects++ }
         function clearTarget() { aisSelection = ({}) }
+        property int selects: 0 // selectAt calls
+        property var callSelected: [] // setCallSelected calls: area ids
+        function setCallSelected(id) { callSelected.push(id) }
+        function coordinateAt(p) { return { lat: 48.0 + p.y / 1000, lon: -122.0 + p.x / 1000 } }
         function zoomIn() {}
         function zoomOut() {}
         function zoomBy(d) { zooms.push(d) }
@@ -71,7 +75,20 @@ TestCase {
         function choose(ms) { chooses.push(ms) }
         function stepBy(n) { stepsBy.push(n) }
         function backToNow() { backToNows++ }
+        property string areaHit: ""      // what areaAt answers
+        property string sheetArea: ""    // what areaForSheet answers
+        property var areaAts: []         // areaAt calls: [lat, lon]
+        function areaAt(lat, lon) { areaAts.push([lat, lon]); return areaHit }
+        function areaForSheet() { return sheetArea }
+        function sheet(id) {
+            return { title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
+                     bait: "Strong, fading", depth: "40 to 90 ft east", best: "06:00 to 09:00, peak 07:30",
+                     distance: "0.4 nm", strip: ["#2e9c4b", "#aaaaaa", "#2e9c4b", "#c44", "#2e9c4b"], stripIndex: 2 }
+        }
         function reset() {
+            areaHit = ""
+            sheetArea = ""
+            areaAts = []
             const start = new Date(2026, 5, 1, 5, 0).getTime()
             const steps = []
             for (let i = 0; i <= 64; ++i) {
@@ -100,6 +117,8 @@ TestCase {
         chartStub.mode = "nav"
         chartStub.zooms = []
         chartStub.target = undefined
+        chartStub.selects = 0
+        chartStub.callSelected = []
         chartStub.fishAvailable = true
         callStub.reset()
         Units.windowWidth = 1280
@@ -1436,5 +1455,143 @@ TestCase {
         compare(callStub.backToNows, n + 1)
         mouseClick(item(main, "tab-view-shipped-nav"))
         compare(callStub.backToNows, n + 2)
+    }
+
+    // Area sheet and area taps (spec 6.6).
+    function areaPoint(main) {
+        const map = item(main, "mapArea")
+        return Qt.point(map.width / 4, map.height / 2)
+    }
+    function tapMap(main) {
+        const p = areaPoint(main)
+        mouseClick(item(main, "mapArea"), p.x, p.y)
+    }
+    function plainSpy(main) {
+        return createTemporaryObject(spyComp, testCase, { target: item(main, "chartPage"), signalName: "plainTap" })
+    }
+
+    function test_tapAreaOpensSheet() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        const sheet = item(main, "areaSheet")
+        verify(!sheet.visible)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        compare(sheet.areaId, "a1")
+        compare(plain.count, 0, "an area hit is not a plain tap")
+        compare(callStub.areaAts.length, 1)
+        compare(chartStub.callSelected, ["a1"])
+        compare(item(main, "areaTitle").text, "Area a1")
+        compare(item(main, "areaSubtitle").text, "Edmonds")
+        compare(item(main, "areaWord").text, "Fish")
+        compare(item(main, "areaBottom").text, "1.2 kn, rising")
+        compare(item(main, "areaDistance").text, "Distance: 0.4 nm")
+        compare(H.findAll(item(main, "areaStrip"), it => it.modelData !== undefined).length, 5, "one cell per step")
+        verify(item(main, "areaStripTick").visible)
+    }
+
+    function test_tapWaterIsPlainTap() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        callStub.areaHit = ""
+        tapMap(main)
+        compare(plain.count, 1)
+        verify(!item(main, "areaSheet").visible)
+        compare(chartStub.callSelected, [])
+    }
+
+    function test_aisBeatsArea() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        chartStub.target = { mmsi: 1 }
+        tapMap(main)
+        compare(chartStub.selects, 1, "the AIS target is selected")
+        verify(!item(main, "areaSheet").visible)
+        compare(plain.count, 0)
+        compare(callStub.areaAts.length, 0)
+    }
+
+    function test_tapOutsideCloses() {
+        const main = fishMain(1024, 600)
+        const sheet = item(main, "areaSheet")
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        callStub.areaHit = ""
+        tapMap(main)
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+    }
+
+    function test_xCloses() {
+        const main = fishMain(1024, 600)
+        const sheet = item(main, "areaSheet")
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        const x = item(main, "areaCloseButton")
+        verify(x.width >= Units.mm(12) - 0.5 && x.height >= Units.mm(12) - 0.5)
+        mouseClick(x)
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+    }
+
+    function test_areaSlotTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setSlot("TL", true, "area", 8)
+        const page = item(main, "chartPage")
+        const slot = item(main, "slot-TL")
+        waitForRendering(page)
+        const sheet = item(main, "areaSheet")
+        callStub.sheetArea = ""
+        mouseClick(slot)
+        verify(!sheet.visible, "no area for the sheet: nothing opens")
+        callStub.sheetArea = "a7"
+        mouseClick(slot)
+        verify(sheet.visible)
+        compare(sheet.areaId, "a7")
+        compare(chartStub.callSelected, ["a7"])
+        mouseClick(item(main, "areaCloseButton"))
+        verify(!sheet.visible)
+        const held = createTemporaryObject(spyComp, testCase, { target: page, signalName: "slotHeld" })
+        hold(slot, () => held.count > 0)
+        compare(held.count, 1, "a hold still goes to the slot editor")
+        verify(!sheet.visible, "a hold does not open the sheet")
+    }
+
+    function test_sheetWidth1024() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        const page = item(main, "chartPage")
+        const map = item(main, "mapArea")
+        verify(sheet.visible)
+        verify(sheet.width <= map.width / 2 + 0.5, "at most half the chart")
+        verify(sheet.width <= Units.mm(90) + 0.5)
+        const b = H.box(sheet, page), n = H.box(item(main, "noticeBar"), page), m = H.box(map, page)
+        verify(b.x + b.w <= main.width - item(main, "tabBar").width + 0.5 || item(main, "tabBar").x >= main.width - 0.5, "left of the tab bar")
+        verify(b.y >= m.y - 0.5)
+        verify(b.y + b.h <= n.y + 0.5 || item(main, "noticeBar").height === 0, "above the notice")
+        verify(item(main, "areaStrip").y + item(main, "areaStrip").height <= sheet.height, "content inside the sheet")
+    }
+
+    function test_hiddenAreasNoTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("areas", "hide")
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(plain.count, 1, "areas hidden: a plain tap")
+        compare(callStub.areaAts.length, 0)
+        verify(!item(main, "areaSheet").visible)
+        fixture.draft.setSlot("TL", true, "area", 8)
+        waitForRendering(item(main, "chartPage"))
+        callStub.sheetArea = "a7"
+        mouseClick(item(main, "slot-TL"))
+        verify(item(main, "areaSheet").visible, "the Area slot still opens it")
+        compare(item(main, "areaSheet").areaId, "a7")
     }
 }
