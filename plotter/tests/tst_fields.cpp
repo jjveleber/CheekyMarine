@@ -1,4 +1,5 @@
 #include "core/Fields.h"
+#include "core/Slots.h"
 #include <QtTest>
 #include <ctime>
 
@@ -147,6 +148,20 @@ private slots:
             QCOMPARE(int(*r), int(all[i]));
         }
         QVERIFY(!fieldFromName(u"bogus").has_value());
+    }
+    void callFieldNames() {
+        const Field all[] = {Field::Area, Field::Call, Field::BottomSpeed};
+        const char* names[] = {"area", "call", "bspd"};
+        const char* labels[] = {"Area", "Call", "Bottom speed"};
+        const char* widest[] = {"southeast flank (2)", "Nothing yet, 100", "0.0"};
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(fieldName(all[i]), QString::fromLatin1(names[i]));
+            QCOMPARE(fieldLabel(all[i]), QString::fromLatin1(labels[i]));
+            QCOMPARE(widestSample(all[i]), QString::fromLatin1(widest[i]));
+            QCOMPARE(formatValue(all[i], VesselState{}, {}), QStringLiteral("--"));
+            QCOMPARE(int(*fieldFromName(fieldName(all[i]))), int(all[i]));
+        }
+        QCOMPARE(int(*fieldFromName(u"bspd")), int(Field::BottomSpeed));
     }
 };
 

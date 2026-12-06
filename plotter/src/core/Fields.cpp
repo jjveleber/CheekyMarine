@@ -40,6 +40,7 @@ const NameEntry kNames[] = {
     {Field::Depth, u"depth"}, {Field::Sog, u"sog"},         {Field::Stw, u"stw"},
     {Field::Cog, u"cog"},     {Field::Heading, u"hdg"},     {Field::WaterTemp, u"wtemp"},
     {Field::Position, u"pos"}, {Field::Time, u"time"},      {Field::Rpm, u"rpm"},
+    {Field::Area, u"area"},   {Field::Call, u"call"},      {Field::BottomSpeed, u"bspd"},
 };
 }  // namespace
 

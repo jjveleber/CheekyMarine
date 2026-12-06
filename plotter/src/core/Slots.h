@@ -7,6 +7,7 @@
 #include <functional>
 #include <optional>
 
+class FishingCall;
 class QObject;
 class Settings;
 class VesselModel;
@@ -42,11 +43,14 @@ QString fieldLabel(Field field);
 // The widest text formatValue can produce for the field, one string per line (Position has two
 // lines), for sizing a cell before any value is known.
 QString widestSample(Field field);
-// Every field in enum order as {name, label} maps, for the QML pickers.
-QVariantList fieldChoices();
+// Every field in enum order as {name, label} maps, for the QML pickers. With chartView false the
+// Area, Call and Bottom speed fields are left out (they belong to chart views).
+QVariantList fieldChoices(bool chartView = true);
 
 // Shared by DraftSlotsModel and DraftCellsModel. The `formatted` (Value) or `unit` (Unit) role of a field.
 enum class FieldText { Value, Unit };
-QString fieldRoleText(Field field, FieldText text, const VesselModel& vessel, const Settings& settings);
+// Area, Call and Bottom speed come from `call`; without one they read "--".
+QString fieldRoleText(Field field, FieldText text, const VesselModel& vessel, const Settings& settings,
+                      const FishingCall* call = nullptr);
 // Calls `refresh` while `context` lives, whenever a unit setting changes those role texts.
 void onUnitSettingsChanged(Settings& settings, QObject* context, const std::function<void()>& refresh);

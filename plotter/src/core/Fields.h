@@ -19,6 +19,6 @@ struct UnitPrefs {
 // Missing input renders as "--" (never a last-good value).
 QString formatValue(Field, const VesselState&, const UnitPrefs&);
 QString unitLabel(Field, const VesselState&, const UnitPrefs&);
-// Stable identifiers used in JSON: depth sog stw cog hdg wtemp pos time rpm.
+// Stable identifiers used in JSON: depth sog stw cog hdg wtemp pos time rpm area call bspd.
 QString fieldName(Field);
 std::optional<Field> fieldFromName(QStringView);

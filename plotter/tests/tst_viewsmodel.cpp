@@ -1,3 +1,5 @@
+#include "core/CallStore.h"
+#include "core/FishingCall.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/ViewDraft.h"
@@ -573,6 +575,52 @@ private slots:
         QCOMPARE(role(*slotRows, 0, "widestSample").toString(), widestSample(Field::Position));
     }
 
+    void cellRefusesCallField() {
+        Env e;
+        QVERIFY(e.settings);
+        ViewDraft d(e.vessel, *e.settings);
+        d.load(shippedViews(5)[0]);
+        auto* cells = qobject_cast<QAbstractItemModel*>(d.cellsModel());
+        const QString before = role(*cells, 0, "field").toString();
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("rejected cell"));
+        d.setCellField(0, "area");
+        QCOMPARE(role(*cells, 0, "field").toString(), before);
+    }
+
+    void slotShowsCall() {
+        Env e;
+        QVERIFY(e.settings);
+        QTemporaryDir dir;
+        const auto fixture = [](const char* n) {
+            QFile f(QStringLiteral(PLOTTER_FIXTURES "/call/") + QLatin1String(n));
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        CallStore store(dir.path());
+        store.saveState(fixture("state.json"), QString());
+        store.saveAreas(fixture("areas.json"), QString());
+        const QDateTime now(QDate(2026, 10, 25), QTime(16, 7), QTimeZone::fromSecondsAheadOfUtc(-7 * 3600));
+        FishingCall call(store, e.vessel, *e.settings, [&] { return now; });
+        ViewDraft d(e.vessel, *e.settings);
+        d.load(shippedViews(5)[0]);
+        d.setFishingCall(&call);
+        d.setSlot("TL", true, "area", 14);
+        auto* slotRows = qobject_cast<QAbstractItemModel*>(d.slotsModel());
+        const auto moveTo = [&](double lat, double lon) {
+            VesselState s;
+            s.lat = lat;
+            s.lon = lon;
+            e.vessel.setLive(true);
+            e.vessel.setState(s);
+        };
+        moveTo(47.7455, -122.4396);
+        QCOMPARE(role(*slotRows, 0, "formatted").toString(), QStringLiteral("east flank"));
+        QCOMPARE(role(*slotRows, 0, "fieldLabel").toString(), QStringLiteral("Area"));
+        QSignalSpy changed(slotRows, &QAbstractItemModel::dataChanged);
+        moveTo(47.60, -122.35);
+        QVERIFY(changed.count() >= 1);
+        QCOMPARE(role(*slotRows, 0, "formatted").toString(), QStringLiteral("Open water"));
+    }
+
     void draftFormattedFollowsVesselAndUnits() {
         Env e;
         QVERIFY(e.settings);
@@ -601,7 +649,7 @@ private slots:
         QCOMPARE(role(*cells, 0, "formatted").toString(), QStringLiteral("3.0"));
         QCOMPARE(role(*cells, 0, "unit").toString(), QStringLiteral("m"));
         QCOMPARE(slotRows->property("fieldChoices").toList(), fieldChoices());
-        QCOMPARE(cells->property("fieldChoices").toList(), fieldChoices());
+        QCOMPARE(cells->property("fieldChoices").toList(), fieldChoices(false));
     }
 };
 

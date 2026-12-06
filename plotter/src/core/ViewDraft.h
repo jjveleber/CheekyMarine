@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QVariantMap>
 
+class FishingCall;
 class Settings;
 class VesselModel;
 
@@ -21,6 +22,9 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     void setSlotList(const QList<ViewSlot>& slotList);
+    // Area, Call and Bottom speed rows read from `call` (may be null) and refresh on its changed and
+    // timeChanged. The call must outlive the model or be set to null first.
+    void setFishingCall(FishingCall* call);
 
 private:
     QVariantList fieldChoicesList() const { return fieldChoices(); }
@@ -28,6 +32,7 @@ private:
     VesselModel& m_vessel;
     Settings& m_settings;
     QList<ViewSlot> m_slots;
+    FishingCall* m_call = nullptr;
 };
 
 // The cells of a ViewDraft, one row per cell of its layout. `formatted` and `unit` as DraftSlotsModel.
@@ -45,7 +50,7 @@ public:
     void setFields(const QList<Field>& fields);
 
 private:
-    QVariantList fieldChoicesList() const { return fieldChoices(); }
+    QVariantList fieldChoicesList() const { return fieldChoices(false); }
 
     VesselModel& m_vessel;
     Settings& m_settings;
@@ -103,7 +108,10 @@ public:
     // Index outside the layout's cells or unknown field: logged and ignored.
     // Unknown key or value: logged and ignored.
     Q_INVOKABLE void setCall(const QString& key, const QVariant& value);
+    // Cells never take Area, Call or Bottom speed: logged and ignored.
     Q_INVOKABLE void setCellField(int index, const QString& field);
+    // Slot rows of the call fields read from `call`; see DraftSlotsModel::setFishingCall.
+    void setFishingCall(FishingCall* call) { m_slotsModel->setFishingCall(call); }
 
 signals:
     void idChanged();

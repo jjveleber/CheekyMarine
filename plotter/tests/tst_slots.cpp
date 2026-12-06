@@ -70,9 +70,21 @@ private slots:
         QCOMPARE(fieldLabel(Field::Depth), QStringLiteral("Depth"));
         QCOMPARE(fieldLabel(Field::WaterTemp), QStringLiteral("Water temp"));
         const QVariantList c = fieldChoices();
-        QCOMPARE(c.size(), 9);
+        QCOMPARE(c.size(), 12);
         QCOMPARE(c.at(1).toMap().value("name").toString(), QStringLiteral("sog"));
         QCOMPARE(c.at(1).toMap().value("label").toString(), QStringLiteral("SOG"));
+    }
+
+    void cellChoicesExcludeCall() {
+        const QStringList call{"area", "call", "bspd"};
+        QStringList cells, all;
+        for (const QVariant& v : fieldChoices(false)) cells << v.toMap().value("name").toString();
+        for (const QVariant& v : fieldChoices()) all << v.toMap().value("name").toString();
+        QCOMPARE(cells.size(), 9);
+        for (const QString& n : call) {
+            QVERIFY(!cells.contains(n));
+            QVERIFY(all.contains(n));
+        }
     }
 
     // The formatted and unit texts the slot and cell models show follow the vessel and the unit settings.
