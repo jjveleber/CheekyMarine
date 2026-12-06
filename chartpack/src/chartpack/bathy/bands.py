@@ -11,12 +11,14 @@ from chartpack.bathy.contours import (
     SIMPLIFY_DEG,
     axes,
     band_levels,
+    center_lat,
     min_zoom,
     zoom_grids,
     zoom_tolerance_deg,
 )
 
 _BIG_M = 1e9
+_ON_LEVEL_M = 1e-3  # a reading within half of this of a level is drawn this much shallower than it (build_bands)
 
 
 def build_bands(
@@ -28,8 +30,22 @@ def build_bands(
     are included so the bands tile all water; cells at or above MLLW (including the fill_land
     plateau) are outside every band. Polygons are not smoothed. With `core` (W, S, E, N) each
     polygon is clipped to it before simplifying.
+
+    contourpy draws a band for lower < depth <= upper, and pinches the band's rings to a point or a zero-width
+    slit at a reading exactly on a level (a reading at 0 m, say), which makes the polygon invalid, and so does a
+    reading so close to a level that the band edge rounds onto its node (1e-12 m off, say). A reading within
+    _ON_LEVEL_M / 2 of a level is drawn _ON_LEVEL_M shallower than the level: it ends on the shallower side of the
+    level, never deeper than it was, and the rings go round it.
     """
     core_box = None if core is None else box(*core)
+    copied = False
+    for level in [0.0] + [ft / M_TO_FT for ft in levels_ft]:
+        near = np.abs(depth_m - level) <= _ON_LEVEL_M / 2  # NaN is never near
+        if near.any():
+            if not copied:
+                depth_m, copied = depth_m.copy(), True  # one copy, and the caller's grid is left as it was
+            depth_m[near] = level - _ON_LEVEL_M
+        del near
     x, y = axes(depth_m.shape, transform)
     gen = contourpy.contour_generator(
         x, y, np.ma.masked_invalid(depth_m), fill_type=contourpy.FillType.OuterOffset
@@ -67,13 +83,14 @@ def bands_by_zoom(depth_m: np.ndarray, transform, *, bands=BANDS, core=None) -> 
     """Bands per zoom band, the grids and zoom ranges of contours_by_zoom.
 
     Bands are disjoint, so dropping some leaves unfilled water; instead each zoom range gets a
-    complete set between the DEPTHS_FT levels it draws (band_levels), simplified like the contours.
+    complete set between the DEPTHS_FT levels it draws (band_levels), simplified like the contours (at center_lat).
     The tippecanoe key carries the range and `minzoom` its low zoom. `core` clips the polygons.
     """
+    lat = center_lat(depth_m, transform, core)
     feats = []
     for lo, hi, _, grid, tr in zoom_grids(depth_m, transform, bands):
         levels = band_levels(DEPTHS_FT, hi)
-        for f in build_bands(grid, tr, levels_ft=levels, simplify_deg=zoom_tolerance_deg(hi), core=core):
+        for f in build_bands(grid, tr, levels_ft=levels, simplify_deg=zoom_tolerance_deg(hi, lat), core=core):
             f["properties"]["minzoom"] = lo
             f["tippecanoe"] = {"minzoom": lo, "maxzoom": hi}
             feats.append(f)

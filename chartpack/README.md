@@ -93,7 +93,8 @@ Wave 1 (plan 7) has five region packs and an overview, one file each in `regions
 Each region pack owns whole zoom-10 tiles: `regions/grid.toml` gives a tile meeting several boxes to the
 first region it lists, so pack edges follow the tile grid, not the box edges (`sound-south` owns up to
 47.5172 N, `sound-central` up to 48.2247 N). `chartpack.grid.seams` lists the lines where two packs meet.
-Tiles wholly inside `clip/canada-wa.geojson` belong to no pack. The Columbia from Cathlamet and the east half of
+A region with a `clip` does not take a tile wholly inside it: the tile goes to a region listed later, or
+to no pack. A region with an `[area]` polygon owns the tiles meeting the polygon instead of its box. The Columbia from Cathlamet and the east half of
 Puget Island upriver (east of -123.398 W, south of 46.80 N) is outside wave 1. `test-cell.toml` is a small test region.
 
 `regions/<region>.toml`:
@@ -110,8 +111,14 @@ coarse_fallback = "crm"           # optional: "crm" (default) or "enc" for conto
 band4 = ["US4WA1HK"]
 
 [bathy]
-sources = ["cudem", "crm"]
+sources = ["cudem", "crm"]        # of cudem, crm, nonna10, nonna100, etopo; "crm" fallback needs crm, nonna100 or etopo
 dem_maxzoom = 14
+
+[area]                            # optional: GeoJSON polygon coordinates (outline, then holes); bbox is its bounds
+polygon = [[[-123.25, 47.45], [-122.1, 47.45], [-122.1, 48.2], [-123.25, 47.45]]]
+
+[charts]                          # optional: "enc" (default), "derived-inshore" or "derived-offshore"
+kind = "enc"
 
 [datum]                           # MLLW offsets per area from NOAA CO-OPS stations, relative to this file's directory
 file = "datum/wa-stations.toml"
@@ -130,6 +137,19 @@ zooms = [11, 13, 15]
 The `clip` path is resolved relative to the directory of the region file, not the current directory
 (`regions/clip/canada-wa.geojson` for the example). `scripts/make-clip.py` builds a clip polygon.
 
+The two clip files describe the US/Canada border from different NOAA data and have different jobs:
+- `regions/clip/canada-wa.geojson` (`scripts/make-clip.py`, from NOAA's US Maritime Limits and Boundaries): the
+  depth-source side in bathy builds and zoom-10 tile ownership. It stops at 49.5 N.
+- `regions/clip/canada-chs.geojson` (`scripts/make-canada-chs.py`, from the NOAA ENC cells that meet the plan 8
+  box): the Canada polygon, inside which nothing from the NOAA cells is shown (plan 8 spec 7.2). It is the union
+  of the CHS-notice areas of the seven band 3 cells that carry the notice, the Canadian areas (`ADMARE`,
+  `NATION=CA`) of the band 1 cells outside those cells' coverage, and the Canadian areas of the band 4 and 5
+  cells; it lists each cell it read with its edition. Run the script again when NOAA changes those cells. It
+  downloads from `charts.noaa.gov` only.
+`enc/bc.py` `load_canada` reads the Canada polygon and fails when the two files disagree by a strip wider than
+20 m inside `canada-wa.geojson` (away from its artificial edges) outside the Juan de Fuca strip, where they differ
+on purpose.
+
 ## Downloads
 
 NOAA's server may answer a plain fetch of `https://charts.noaa.gov/ENCs/<CELL>.zip`
@@ -144,6 +164,32 @@ Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)
 `tacoma`, `burien`) into `<cache>/seabed/`; `build-enc` reads them from there. Their published
 sizes are pinned in `seabed/usseabed.py` and `seabed/cmecs.py`, so a damaged or revised file fails
 the fetch. A region without `[seabed]` uses the ENC bottom marks only.
+
+Canadian sources (CHS NONNA depth grids, the BC Freshwater Atlas coastline) are never fetched by a build.
+`chartpack fetch-sources --region regions/<region>.toml --out <dir> [--only coast|nonna]` fetches them, and
+only `.github/workflows/chartpack-sources.yml` runs it: it stores `nonna10-<name>.tif`, `nonna100-<name>.tif`,
+`coast-<name>.geojson.gz` and `fetch-stats-<name>.json` (the requested extent, then chunks, bytes, sha256 and
+seconds per file) as assets of the pre-release `sources-bc-1`, where `<name>` is the region's `[sources] assets`
+(default: its name; `[a-z0-9-]+`). The workflow uploads the data files first and the stats file last. A run of
+one kind keeps the other kind's entries of a stats file already in `<dir>` (the workflow downloads it from the
+release) and refuses a changed extent. The fetch is polite (`fetching.py`): one request at a time with a 2 s
+pause after each response (longer when robots.txt asks for a longer Crawl-delay), robots.txt read first, one
+retry after 60 s on a 5xx or a transport failure, and a stop on HTTP 403 or 429 or on a redirect to another host.
+
+`chartpack derive-sources --region regions/<region>.toml --cache <dir> --out <dir>` (the same workflow, stage
+`derive`) reads a region's assets from `<cache>/sources-bc-1` and the Canada polygon, calls no host, and writes
+`land-<name>.geojson.gz` (land polygons built from the coastline inside the Canada polygon, `coast.land_polygons`),
+`nosurvey-<name>.geojson.gz` (water with no value in either NONNA grid, at the NONNA-10 grid, `enc/nosurvey.py`)
+and `derive-stats-<name>.json` (`missing_in_100_km2`, the polygon counts, and `water_faces`: the land faces the
+river correction turned to water, and `inland_water_points`: the vote points (a regular sample of the NONNA cells
+deeper than 2 m, not every such cell) that fell in land faces before the corrections, farther than 500 m from any
+coastline line, that is surveyed rivers and lakes; the wet cut then removes the land from them, so they are not
+drawn as land; and `retraced_ends`: the dangling coastline edges the line-end check skips, each with lon, lat and
+length in meters. An edge is skipped only when it is at most 100 m long, lies within 1 m of other lines along its
+whole length, and no other free line end lies within 1 m of its tip, so the covering line runs on: a line going out
+and back over itself. A shore digitized twice that stops at a gap still fails; and `skipped_land_points`: the vote
+points in land faces that the land-share guard left out because they lie within its skip of a line, 1.5 NONNA-100
+cells, which only an offshore region uses; 0 elsewhere). The workflow uploads the three files to `sources-bc-1`.
 
 ## Tests
 

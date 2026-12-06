@@ -5,6 +5,7 @@
 #include <QJsonValue>
 #include <QObject>
 #include <QPointF>
+#include <QRectF>
 #include <QString>
 #include "core/Geo.h"
 
@@ -40,9 +41,13 @@ public:
     virtual QPointF toScreen(double lat, double lon) const = 0;
     // The coordinate at a screen position in item pixels (the inverse of toScreen).
     virtual LatLon toCoordinate(QPointF px) const = 0;
+    // The box around the four viewport corners, in degrees: x west, y south, width and height (a
+    // rotated map is covered).
+    virtual QRectF visibleBounds() const = 0;
 
 signals:
     void styleLoaded();
     void userGesture(); // a pan by the user (zoom gestures keep follow mode)
+    void cameraChanged(); // any center, zoom or bearing change, by the user or by code
     void viewportChanged(); // the viewport size changed (viewportHeight() is the new one)
 };
