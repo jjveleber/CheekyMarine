@@ -181,6 +181,19 @@ private slots:
         QCOMPARE(changed.count(), 0);
         QCOMPARE(f.lastResult(), QStringLiteral("No change"));
     }
+    void timeoutErrorEndsCheck()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        f.updateNow();
+        http.answer(0, {}, {}, QStringLiteral("Operation canceled"));
+        QCOMPARE(f.lastResult(), QStringLiteral("Could not reach wa-creel"));
+        f.updateNow();
+        QCOMPARE(http.sent.size(), size_t(2));
+    }
     void oneAtATime()
     {
         QTemporaryDir tmp;

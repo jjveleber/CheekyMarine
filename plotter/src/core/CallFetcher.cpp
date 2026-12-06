@@ -8,6 +8,7 @@
 
 namespace {
 constexpr qint64 kAreasEveryS = 24 * 3600;
+constexpr int kTransferTimeoutMs = 30000; // a stalled hotspot must end the check
 const QString kUnreachable = QStringLiteral("Could not reach wa-creel");
 const QString kUnreadable = QStringLiteral("wa-creel sent a call the plotter could not read");
 
@@ -26,6 +27,7 @@ QtHttpGetter::~QtHttpGetter() { delete m_nam; }
 void QtHttpGetter::get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done)
 {
     QNetworkRequest req(url);
+    req.setTransferTimeout(kTransferTimeoutMs);
     for (auto it = headers.cbegin(); it != headers.cend(); ++it)
         req.setRawHeader(it.key(), it.value());
     QNetworkReply* rep = m_nam->get(req);
