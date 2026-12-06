@@ -1397,6 +1397,19 @@ TestCase {
         compare(fixture.settings.callBaseUrl, "http://10.0.0.5")
         compare(row.text, "Base URL: http://10.0.0.5")
     }
+    function test_callBaseUrlReset() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        fixture.settings.callBaseUrl = "http://"
+        const reset = H.byName(page, "callBaseUrlDefault")
+        verify(reset, "the Default button")
+        verify(reset.width >= Units.mm(12) - 0.5 && reset.height >= Units.mm(12) - 0.5, "12 mm touch floor")
+        tap(reset)
+        compare(fixture.settings.callBaseUrl, "https://wa-creel.jeremyveleber.com")
+        compare(H.byName(page, "row-callBaseUrl").text, "Base URL: https://wa-creel.jeremyveleber.com")
+    }
     function test_settingsCallBlockNoCallYet() {
         resetCallStubs()
         const page = createTemporaryObject(settingsComp, testCase,

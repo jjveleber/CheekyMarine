@@ -329,10 +329,22 @@ Item {
                     font.pixelSize: Units.mm(4)
                     wrapMode: Text.WordWrap
                 }
-                ChoiceRow {
-                    objectName: "row-callBaseUrl"
-                    text: "Base URL: " + page.settings.callBaseUrl
-                    onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
+                Row {
+                    spacing: Units.mm(2)
+                    ChoiceRow {
+                        objectName: "row-callBaseUrl"
+                        width: column.width - urlDefault.width - parent.spacing
+                        text: "Base URL: " + page.settings.callBaseUrl
+                        onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
+                    }
+                    // The keyboard has no ":", "/" or ".": this puts the shipped URL back.
+                    BigButton {
+                        id: urlDefault
+                        objectName: "callBaseUrlDefault"
+                        width: Units.mm(25)
+                        text: "Default"
+                        onClicked: page.settings.resetCallBaseUrl()
+                    }
                 }
             }
             ChoiceRow {

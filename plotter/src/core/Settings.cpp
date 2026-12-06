@@ -129,6 +129,8 @@ Settings::Settings(Store& store, QObject* parent) : QObject(parent), m_store(sto
     }
 }
 
+void Settings::resetCallBaseUrl() { setCallBaseUrl(defs().at("callBaseUrl").def.toString()); }
+
 bool Settings::write(const QString& key, const QJsonValue& v) {
     QSqlQuery q(m_store.db());
     q.prepare(QStringLiteral("INSERT INTO settings(key, value) VALUES(?, ?) "

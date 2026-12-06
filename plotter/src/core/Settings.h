@@ -92,6 +92,8 @@ public:
     void setTrackLineType(const QString& v) { if (put("trackLineType", v)) emit trackLineTypeChanged(); }
     void setTrackColor(const QString& v) { if (put("trackColor", v)) emit trackColorChanged(); }
     void setCallBaseUrl(const QString& v) { if (put("callBaseUrl", v)) emit callBaseUrlChanged(); }
+    // Back to the shipped base URL: the keyboard cannot type ":", "/" or ".".
+    Q_INVOKABLE void resetCallBaseUrl();
     void setLegendOpenIds(const QStringList& v);
 
     // Validates and writes the three depth keys in one transaction. False (nothing changed) if not

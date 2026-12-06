@@ -112,6 +112,18 @@ private slots:
         s.setCallBaseUrl("ftp://x");
         QCOMPARE(s.callBaseUrl(), QStringLiteral("http://192.168.1.5:8000"));
     }
+    void callBaseUrlReset() {
+        QTemporaryDir t;
+        auto st = Store::open(t.path());
+        Settings s(**st);
+        s.setCallBaseUrl("http://192.168.1.5:8000");
+        QSignalSpy spy(&s, &Settings::callBaseUrlChanged);
+        QVERIFY(QMetaObject::invokeMethod(&s, "resetCallBaseUrl"));
+        QCOMPARE(s.callBaseUrl(), QStringLiteral("https://wa-creel.jeremyveleber.com"));
+        QCOMPARE(spy.count(), 1);
+        Settings reread(**st);
+        QCOMPARE(reread.callBaseUrl(), QStringLiteral("https://wa-creel.jeremyveleber.com"));
+    }
     void cogLineMinRange() {
         QTemporaryDir t;
         auto st = Store::open(t.path());
