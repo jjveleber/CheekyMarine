@@ -969,6 +969,73 @@ TestCase {
         verify(main.editing, "the editor stays open")
     }
 
+    // The Fishing call section of the Setup sheet (spec 6.1).
+    readonly property var callRows: [
+        ["call-on", ["On", "Off"]], ["call-areas", ["Show", "Hide"]], ["call-fill", ["Light", "Medium", "Strong"]],
+        ["call-night", ["Real colors dimmed", "Red strength", "Hide"]], ["call-bar", ["Bottom", "Top"]],
+        ["call-barMode", ["When tapped", "Always"]], ["call-barCounts", ["On", "Off"]],
+        ["call-chip", ["Always", "Only when stale"]]]
+    function callButtons(row) {
+        return H.findAll(row, it => it.isBigButton === true).sort((a, b) => a.x - b.x)
+    }
+    function test_callSectionHiddenForNone() {
+        const sheet = openSetup(makeMain(1280, 800), "shipped-big")
+        verify(!find(sheet, "call-heading").visible, "no heading for None")
+        for (const r of callRows) verify(!find(sheet, r[0]).visible, r[0] + " hidden")
+        fixture.draft.chart = "fish"
+        verify(find(sheet, "call-heading").visible, "heading with Fish")
+        compare(find(sheet, "call-heading").text, "Fishing call")
+    }
+    function test_callRows() {
+        const sheet = openSetup(makeMain(1280, 800), "shipped-fish")
+        let lastY = -1
+        for (const r of callRows) {
+            const row = find(sheet, r[0])
+            verify(row.visible, r[0] + " visible")
+            compare(callButtons(row).map(b => b.text), r[1], r[0] + " buttons")
+            const y = H.box(row, sheet).y
+            verify(y > lastY, r[0] + " in order")
+            lastY = y
+        }
+    }
+    function test_callPickWrites() {
+        const sheet = openSetup(makeMain(1280, 800), "shipped-fish")
+        const row = find(sheet, "call-bar")
+        compare(fixture.draft.call.bar, "bottom")
+        tapShown(callButtons(row)[1])
+        compare(fixture.draft.call.bar, "top")
+        verify(callButtons(row)[1].highlighted)
+        verify(!callButtons(row)[0].highlighted)
+        tapShown(callButtons(find(sheet, "call-on"))[1])
+        compare(fixture.draft.call.on, false)
+        tapShown(callButtons(find(sheet, "call-on"))[0])
+        compare(fixture.draft.call.on, true)
+    }
+    function test_callOffGreys() {
+        const sheet = openSetup(makeMain(1280, 800), "shipped-fish")
+        fixture.draft.setCall("on", false)
+        verify(find(sheet, "call-on").enabled, "On row stays usable")
+        for (const r of callRows.slice(1)) {
+            const row = find(sheet, r[0])
+            verify(!row.enabled, r[0] + " disabled")
+            const hl = callButtons(row).filter(b => b.highlighted)
+            compare(hl.length, 1, r[0] + " keeps its highlighted value")
+            compare(hl[0].text, r[1][r[1].indexOf(hl[0].text)])
+        }
+        compare(callButtons(find(sheet, "call-bar")).filter(b => b.highlighted)[0].text, "Bottom")
+    }
+    function test_callRowLabelsNotTruncated_data() {
+        return [{ tag: "1024x600", w: 1024, h: 600 }, { tag: "1280x800", w: 1280, h: 800 }]
+    }
+    function test_callRowLabelsNotTruncated(data) {
+        const sheet = openSetup(makeMain(data.w, data.h), "shipped-fish")
+        for (const r of callRows) {
+            const bs = callButtons(find(sheet, r[0]))
+            compare(bs.length, r[1].length)
+            for (const b of bs) verify(!b.contentItem.truncated, b.text + " label is cut in " + r[0])
+        }
+    }
+
     function test_setupKeyboardAndGalleryWorkOnFirstOpen() {
         const main = makeMain(1024, 600, { editorOpen: true, sheet: "setup" })
         const editor = m(main, "viewEditor")
