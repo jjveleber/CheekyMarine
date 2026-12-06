@@ -84,6 +84,9 @@ QString fieldLabel(Field field) {
     case Field::Position: return QStringLiteral("Position");
     case Field::Time: return QStringLiteral("Time");
     case Field::Rpm: return QStringLiteral("RPM");
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed: return {};
     }
     return {};
 }
@@ -99,6 +102,9 @@ QString widestSample(Field field) {
     case Field::Position: return QStringLiteral("89°59.999'N\n122°59.999'W");
     case Field::Time: return QStringLiteral("88:88:88");
     case Field::Rpm: return QStringLiteral("9999");
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed: return {};
     }
     return {};
 }

@@ -87,6 +87,10 @@ QString formatValue(Field f, const VesselState& s, const UnitPrefs& p) {
     }
     case Field::Rpm:
         return s.rpm ? whole(*s.rpm) : kMissing;
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed:
+        return kMissing; // FishingCall formats these
     }
     return kMissing;
 }
@@ -114,6 +118,9 @@ QString unitLabel(Field f, const VesselState& s, const UnitPrefs& p) {
         return QStringLiteral("rpm");
     case Field::Position:
     case Field::Time:
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed:
         return QString();
     }
     return QString();

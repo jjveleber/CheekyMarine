@@ -1,0 +1,84 @@
+#pragma once
+#include "core/CallData.h"
+#include "core/CallDay.h"
+#include "core/Fields.h"
+#include <QDateTime>
+#include <QJsonObject>
+#include <QObject>
+#include <QTimer>
+#include <QVariantMap>
+#include <functional>
+#include <optional>
+
+class CallStore;
+class Settings;
+class VesselModel;
+
+// The cached wa-creel call as the UI, the map and the slot fields read it (spec 6.3, 6.5, 6.6).
+// The chosen time is one app-wide value; "at now" until choose or stepBy picks a step.
+class FishingCall : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool hasCall READ hasCall NOTIFY changed)
+    Q_PROPERTY(int step READ step NOTIFY timeChanged)            // chosen step in times, -1 when none
+    Q_PROPERTY(QDateTime chosen READ chosen NOTIFY timeChanged)
+    Q_PROPERTY(bool atNow READ atNow NOTIFY timeChanged)
+    Q_PROPERTY(bool barOpen READ barOpen WRITE setBarOpen NOTIFY timeChanged) // false returns to now
+    Q_PROPERTY(QVariantMap day READ day NOTIFY timeChanged)     // start, end, dawn, dusk (ms), tomorrow, nowIndex,
+                                                               // steps: [{t, label, count, inCall}], lookingAt
+    Q_PROPERTY(QString chip READ chip NOTIFY timeChanged)
+    Q_PROPERTY(bool chipAlert READ chipAlert NOTIFY timeChanged) // stale, missing or no call for this time
+public:
+    FishingCall(CallStore& store, VesselModel& vessel, Settings& settings, std::function<QDateTime()> now,
+                QObject* parent = nullptr);
+
+    bool hasCall() const { return m_state.has_value(); }
+    int step() const;
+    QDateTime chosen() const;
+    bool atNow() const { return !m_chosen.isValid(); }
+    bool barOpen() const { return m_barOpen; }
+    void setBarOpen(bool open);
+    QVariantMap day() const;
+    QString chip() const;
+    bool chipAlert() const;
+
+    void reload();                                   // from the store; connect to CallFetcher::callChanged
+    Q_INVOKABLE void choose(qint64 msSinceEpoch);    // snapped to 15 min, clamped to the day window
+    Q_INVOKABLE void stepBy(int steps);
+    Q_INVOKABLE void backToNow();
+    Q_INVOKABLE QString areaAt(double lat, double lon) const;   // first containing area id, "" if none
+    Q_INVOKABLE QString areaForSheet() const;                    // own ship's area, else nearest within 2 nm, else ""
+    Q_INVOKABLE QVariantMap sheet(const QString& areaId) const;  // title, subtitle, word, color, bottom, bait,
+                                                                 // depth, best, distance, strip: [color...], stripIndex
+    QJsonObject areasGeoJson() const;   // features: geometry, properties {id, s: [score per step, -1 when none]}
+    QString fieldValue(Field f) const;  // Area, Call, BottomSpeed
+    QString fieldUnit(Field f) const;
+
+signals:
+    void changed();      // a new call loaded
+    void timeChanged();  // chosen time, now tick, or vessel position moved fields
+
+private:
+    std::optional<LatLon> ownShip() const;
+    DayWindow window() const;
+    QList<QDateTime> daySteps(const DayWindow& w) const;
+    QDateTime clampToDay(const QDateTime& t) const;
+    void setChosen(const QDateTime& t);
+    const CallArea* area(const QString& id) const;
+    const CallArea* containing(LatLon p) const;
+    const CallArea* nearest(LatLon p, double* nm) const;
+    const CallSeries* series(const QString& id) const;
+    int fieldStep() const;
+    QString fieldsKey() const;
+    void onVessel();
+
+    CallStore& m_store;
+    VesselModel& m_vessel;
+    Settings& m_settings;
+    std::function<QDateTime()> m_now;
+    std::optional<CallState> m_state;
+    QList<CallArea> m_areas;
+    QDateTime m_chosen; // invalid while at now
+    bool m_barOpen = false;
+    QString m_fieldsKey;
+    QTimer m_tick;
+};

@@ -4,7 +4,7 @@
 #include <QStringView>
 #include <optional>
 
-enum class Field { Depth, Sog, Stw, Cog, Heading, WaterTemp, Position, Time, Rpm };
+enum class Field { Depth, Sog, Stw, Cog, Heading, WaterTemp, Position, Time, Rpm, Area, Call, BottomSpeed };
 enum class DepthUnit { Feet, Metres, Fathoms };
 enum class SpeedUnit { Knots, Mph, Kmh };
 enum class TempUnit { F, C };

@@ -1,0 +1,410 @@
+#include "core/CallDay.h"
+#include "core/CallModel.h"
+#include "core/CallStore.h"
+#include "core/FishingCall.h"
+#include "core/Geo.h"
+#include "core/Settings.h"
+#include "core/Store.h"
+#include "core/VesselModel.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
+
+namespace {
+const bool kTz = (setenv("TZ", "America/Los_Angeles", 1), tzset(), true);
+
+QByteArray readFixture(const char* name)
+{
+    QFile f(QStringLiteral(PLOTTER_FIXTURES "/call/") + QLatin1String(name));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return f.readAll();
+}
+QJsonObject stateObject() { return QJsonDocument::fromJson(readFixture("state.json")).object(); }
+QByteArray toJson(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
+QDateTime pdt(int month, int day, int h, int m, int s = 0)
+{
+    return QDateTime(QDate(2026, month, day), QTime(h, m, s), QTimeZone::fromSecondsAheadOfUtc(-7 * 3600));
+}
+
+const QString kEast = QStringLiteral("47.7455_122.4396");    // east flank, no fish steps
+const QString kNorthEast = QStringLiteral("47.7675_122.4608"); // northeast flank, fish from step 22
+const QString kSouth = QStringLiteral("47.7341_122.4610");   // south flank, overlaps 47.7335_122.4724
+const QString kLone = QStringLiteral("47.6749_122.2167");    // west flank, no series in the state
+
+// One square ring, (lon, lat) corners, as a GeoJSON feature.
+QJsonObject square(const QString& id, const QString& side, double lat0, double lon0, double lat1, double lon1)
+{
+    const QJsonArray ring{QJsonArray{lon0, lat0}, QJsonArray{lon1, lat0}, QJsonArray{lon1, lat1}, QJsonArray{lon0, lat1},
+                          QJsonArray{lon0, lat0}};
+    return QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("Feature")},
+        {QStringLiteral("geometry"), QJsonObject{{QStringLiteral("type"), QStringLiteral("Polygon")},
+                                                 {QStringLiteral("coordinates"), QJsonArray{ring}}}},
+        {QStringLiteral("properties"),
+         QJsonObject{{QStringLiteral("id"), id},
+                     {QStringLiteral("name"), QStringLiteral("Test, ") + side},
+                     {QStringLiteral("side"), side},
+                     {QStringLiteral("depth_min_ft"), 40},
+                     {QStringLiteral("depth_max_ft"), 100},
+                     {QStringLiteral("centroid_lat"), (lat0 + lat1) / 2},
+                     {QStringLiteral("centroid_lon"), (lon0 + lon1) / 2}}}};
+}
+
+// A store, settings, vessel and clock around one FishingCall.
+struct Rig {
+    QTemporaryDir tmp;
+    std::unique_ptr<Store> db;
+    std::unique_ptr<Settings> settings;
+    std::unique_ptr<CallStore> store;
+    VesselModel vessel;
+    QDateTime now = pdt(10, 25, 16, 7);
+    std::unique_ptr<FishingCall> call;
+
+    explicit Rig(const QByteArray& state = readFixture("state.json"), const QByteArray& areas = readFixture("areas.json"))
+    {
+        db = std::move(*Store::open(tmp.path()));
+        settings = std::make_unique<Settings>(*db);
+        store = std::make_unique<CallStore>(tmp.path() + QStringLiteral("/call"));
+        if (!state.isEmpty()) store->saveState(state, QString());
+        if (!areas.isEmpty()) store->saveAreas(areas, QString());
+        call = std::make_unique<FishingCall>(*store, vessel, *settings, [this] { return now; });
+    }
+    void at(double lat, double lon)
+    {
+        VesselState s;
+        s.lat = lat;
+        s.lon = lon;
+        vessel.setLive(true);
+        vessel.setState(s);
+    }
+    CallState state() const { return *parseCallState(*store->state()); }
+    CallArea area(const QString& id) const
+    {
+        const QList<CallArea> all = *parseCallAreas(*store->areas());
+        for (const CallArea& a : all)
+            if (a.id == id) return a;
+        return {};
+    }
+    QJsonObject feature(const QString& id) const
+    {
+        for (const QJsonValue& f : call->areasGeoJson().value(QStringLiteral("features")).toArray())
+            if (f[QStringLiteral("properties")][QStringLiteral("id")].toString() == id) return f.toObject();
+        return {};
+    }
+};
+
+QString oneDecimalKt(double kt) { return QString::number(std::round(kt * 10.0) / 10.0 + 0.0, 'f', 1); }
+} // namespace
+
+class TstFishingCall : public QObject {
+    Q_OBJECT
+private slots:
+    void freshChip()
+    {
+        Rig r;
+        QVERIFY(r.call->hasCall());
+        QVERIFY(r.call->atNow());
+        QCOMPARE(r.call->step(), 28); // 16:00 is 28 steps after 09:00
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39, good to 21:00"));
+        QVERIFY(!r.call->chipAlert());
+    }
+    void pastEndOfCall()
+    {
+        Rig r;
+        const CallArea a = r.area(kNorthEast);
+        r.at(a.centroid.lat, a.centroid.lon);
+        r.now = pdt(10, 27, 8, 0); // the last time is 10-26 21:00
+        r.call->reload();
+        QCOMPARE(r.call->step(), -1);
+        QCOMPARE(r.call->chip(), QStringLiteral("No call for this time"));
+        QVERIFY(r.call->chipAlert());
+        QCOMPARE(r.call->fieldValue(Field::Call), QStringLiteral("No call"));
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), QStringLiteral("--"));
+        QCOMPARE(r.call->fieldValue(Field::Area), QStringLiteral("northeast flank"));
+        const QJsonArray s = r.feature(kNorthEast)[QStringLiteral("properties")][QStringLiteral("s")].toArray();
+        QCOMPARE(s.size(), r.state().times.size());
+        QCOMPARE(s.at(0).toDouble(), r.state().series.value(kNorthEast).score.at(0));
+        QCOMPARE(r.call->sheet(kNorthEast).value(QStringLiteral("word")).toString(), QStringLiteral("No call"));
+    }
+    void staleAt7h()
+    {
+        Rig r;
+        const QDateTime gen = r.state().generatedAt;
+        r.now = gen.addSecs(6 * 3600 + 59 * 60);
+        r.call->reload();
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39, good to 21:00"));
+        QVERIFY(!r.call->chipAlert());
+        r.now = gen.addSecs(7 * 3600 + 60);
+        r.call->reload();
+        QVERIFY(r.call->step() >= 0);
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39 is old"));
+        QVERIFY(r.call->chipAlert());
+
+        QJsonObject o = stateObject();
+        o.insert(QStringLiteral("stale"), true);
+        Rig flagged(toJson(o));
+        QCOMPARE(flagged.call->chip(), QStringLiteral("Call from 15:39 is old"));
+        QVERIFY(flagged.call->chipAlert());
+    }
+    void missing()
+    {
+        Rig r{QByteArray(), QByteArray()};
+        QVERIFY(!r.call->hasCall());
+        QCOMPARE(r.call->step(), -1);
+        QCOMPARE(r.call->chip(), QStringLiteral("No fishing call yet: connect to a network"));
+        QVERIFY(r.call->chipAlert());
+        QCOMPARE(r.call->fieldValue(Field::Call), QStringLiteral("No call"));
+        QVERIFY(r.call->areasGeoJson().value(QStringLiteral("features")).toArray().isEmpty());
+    }
+    void areaFieldCases()
+    {
+        Rig r;
+        QCOMPARE(r.call->fieldValue(Field::Area), QStringLiteral("No position"));
+        QCOMPARE(r.call->fieldUnit(Field::Area), QString());
+        QCOMPARE(r.call->areaForSheet(), QString());
+
+        const CallArea east = r.area(kEast);
+        r.at(east.centroid.lat, east.centroid.lon);
+        QCOMPARE(r.call->fieldValue(Field::Area), QStringLiteral("east flank"));
+        QCOMPARE(r.call->fieldUnit(Field::Area), QString());
+        QCOMPARE(r.call->areaForSheet(), kEast);
+
+        // East of the lone area's ring, 0.27 nm from its centroid.
+        r.at(47.6749, -122.2100);
+        QCOMPARE(r.call->areaAt(47.6749, -122.2100), QString());
+        QCOMPARE(r.call->fieldValue(Field::Area), QStringLiteral("Open water"));
+        QCOMPARE(r.call->fieldUnit(Field::Area), QStringLiteral("Nearest: west flank, 0.3 nm"));
+        QCOMPARE(r.call->areaForSheet(), kLone);
+
+        // 7 nm from the nearest centroid.
+        r.at(47.60, -122.35);
+        QCOMPARE(r.call->fieldValue(Field::Area), QStringLiteral("Open water"));
+        QCOMPARE(r.call->fieldUnit(Field::Area), QString());
+        QCOMPARE(r.call->areaForSheet(), QString());
+
+        // The fixture's south flank ring overlaps the next one; the file's first wins.
+        QCOMPARE(r.call->areaAt(47.7341, -122.4610), kSouth);
+
+        // Synthetic: a big square first, a small one inside it second. Inside both gives the first,
+        // even though the second's centroid is nearer.
+        const QJsonObject areas{{QStringLiteral("type"), QStringLiteral("FeatureCollection")},
+                                {QStringLiteral("features"),
+                                 QJsonArray{square(QStringLiteral("big"), QStringLiteral("big side"), 47.0, -123.0, 47.1, -122.9),
+                                            square(QStringLiteral("small"), QStringLiteral("small side"), 47.01, -122.99, 47.02, -122.98)}}};
+        Rig s{QByteArray(), toJson(areas)};
+        s.at(47.015, -122.985);
+        QCOMPARE(s.call->areaAt(47.015, -122.985), QStringLiteral("big"));
+        QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("big side"));
+        QCOMPARE(s.call->areaAt(47.2, -122.985), QString());
+    }
+    void vesselMoveSignalsOnFieldChange()
+    {
+        Rig r;
+        const CallArea east = r.area(kEast);
+        r.at(east.centroid.lat, east.centroid.lon);
+        QSignalSpy spy(r.call.get(), &FishingCall::timeChanged);
+        r.at(east.centroid.lat + 0.00001, east.centroid.lon); // same area, same fields
+        QCOMPARE(spy.count(), 0);
+        const CallArea ne = r.area(kNorthEast);
+        r.at(ne.centroid.lat, ne.centroid.lon);
+        QCOMPARE(spy.count(), 1);
+    }
+    void unknownIdsSkipped()
+    {
+        QJsonObject o = stateObject();
+        QJsonObject areas = o.value(QStringLiteral("areas")).toObject();
+        areas.insert(QStringLiteral("48.0000_123.0000"), areas.value(kNorthEast));
+        o.insert(QStringLiteral("areas"), areas);
+        QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("^Fishing call: 1 area id\\(s\\) .*skipped")));
+        Rig r(toJson(o));
+        QVERIFY(r.call->hasCall());
+        QCOMPARE(r.call->areasGeoJson().value(QStringLiteral("features")).toArray().size(), 6);
+        QVERIFY(r.feature(QStringLiteral("48.0000_123.0000")).isEmpty());
+        const QJsonArray s = r.feature(kNorthEast)[QStringLiteral("properties")][QStringLiteral("s")].toArray();
+        QCOMPARE(s.at(30).toDouble(), r.state().series.value(kNorthEast).score.at(30));
+        // The unknown id is not counted in the day bar: the counts match the five known series.
+        const CallState st = r.state();
+        QList<const CallSeries*> known;
+        for (auto it = st.series.cbegin(); it != st.series.cend(); ++it)
+            if (it.key() != QLatin1String("48.0000_123.0000")) known.append(&it.value());
+        QCOMPARE(known.size(), 5);
+        for (const QVariant& v : r.call->day().value(QStringLiteral("steps")).toList()) {
+            const QVariantMap m = v.toMap();
+            const int k = stepIndex(st.times, QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("t")).toLongLong()));
+            if (k >= 0) QCOMPARE(m.value(QStringLiteral("count")).toInt(), fishCounts(known, k, k).at(0));
+        }
+    }
+    void missingSeriesGrey()
+    {
+        Rig r;
+        const QJsonArray s = r.feature(kLone)[QStringLiteral("properties")][QStringLiteral("s")].toArray();
+        QCOMPARE(s.size(), r.state().times.size());
+        for (const QJsonValue& v : s) QCOMPARE(v.toDouble(), -1.0);
+        const QVariantMap sheet = r.call->sheet(kLone);
+        QCOMPARE(sheet.value(QStringLiteral("word")).toString(), QStringLiteral("No call"));
+        QCOMPARE(sheet.value(QStringLiteral("color")).toString(), QStringLiteral("#9aa3ab"));
+        const CallArea lone = r.area(kLone);
+        r.at(lone.centroid.lat, lone.centroid.lon);
+        QCOMPARE(r.call->fieldValue(Field::Call), QStringLiteral("No call"));
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), QStringLiteral("--"));
+    }
+    void chosenFollowsBarOpen()
+    {
+        Rig r;
+        const CallArea ne = r.area(kNorthEast);
+        r.at(ne.centroid.lat, ne.centroid.lon);
+        const CallState st = r.state();
+        const CallSeries& cs = st.series[kNorthEast];
+        const int nowIdx = 28;
+        const int laterIdx = 40; // 19:00
+        QVERIFY(cs.speedKt[nowIdx] != cs.speedKt[laterIdx]);
+        const QString atNow = oneDecimalKt(cs.speedKt[nowIdx]);
+        const QString atLater = oneDecimalKt(cs.speedKt[laterIdx]);
+        QVERIFY(atNow != atLater);
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), atNow);
+        QCOMPARE(r.call->fieldUnit(Field::BottomSpeed), QStringLiteral("kn"));
+        QCOMPARE(r.call->fieldValue(Field::Call),
+                 callWord(cs.state[nowIdx]) + QStringLiteral(", ") + QString::number(std::lround(cs.score[nowIdx] * 100)));
+
+        // Chosen with the bar closed: the map moves, the fields stay at now.
+        QSignalSpy spy(r.call.get(), &FishingCall::timeChanged);
+        r.call->choose(st.times[laterIdx].toMSecsSinceEpoch());
+        QVERIFY(spy.count() >= 1);
+        QCOMPARE(r.call->step(), laterIdx);
+        QVERIFY(!r.call->atNow());
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), atNow);
+
+        r.call->setBarOpen(true);
+        r.call->choose(st.times[laterIdx].toMSecsSinceEpoch());
+        QVERIFY(r.call->barOpen());
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), atLater);
+        QCOMPARE(r.call->fieldValue(Field::Call),
+                 callWord(cs.state[laterIdx]) + QStringLiteral(", ") + QString::number(std::lround(cs.score[laterIdx] * 100)));
+
+        r.call->setBarOpen(false);
+        QVERIFY(r.call->atNow());
+        QCOMPARE(r.call->step(), nowIdx);
+        QCOMPARE(r.call->fieldValue(Field::BottomSpeed), atNow);
+
+        r.call->setBarOpen(true);
+        r.call->choose(st.times[laterIdx].toMSecsSinceEpoch());
+        r.call->backToNow();
+        QVERIFY(r.call->atNow());
+        QCOMPARE(r.call->step(), nowIdx);
+    }
+    void stepBySnaps()
+    {
+        Rig r; // now 16:07
+        r.call->stepBy(1);
+        QCOMPARE(r.call->chosen(), pdt(10, 25, 16, 15));
+        r.call->stepBy(1);
+        QCOMPARE(r.call->chosen(), pdt(10, 25, 16, 30));
+        r.call->stepBy(-1);
+        QCOMPARE(r.call->chosen(), pdt(10, 25, 16, 15));
+        r.call->choose(pdt(10, 25, 17, 22).toMSecsSinceEpoch());
+        QCOMPARE(r.call->chosen(), pdt(10, 25, 17, 15));
+        r.call->choose(pdt(10, 25, 17, 23).toMSecsSinceEpoch());
+        QCOMPARE(r.call->chosen(), pdt(10, 25, 17, 30));
+
+        const QVariantMap day = r.call->day();
+        const QDateTime start = QDateTime::fromMSecsSinceEpoch(day.value(QStringLiteral("start")).toLongLong());
+        const QDateTime end = QDateTime::fromMSecsSinceEpoch(day.value(QStringLiteral("end")).toLongLong());
+        QVERIFY(start < pdt(10, 25, 9, 0) && end > pdt(10, 25, 21, 0));
+        r.call->stepBy(-1000);
+        QCOMPARE(r.call->chosen(), start);
+        r.call->stepBy(-1);
+        QCOMPARE(r.call->chosen(), start);
+        r.call->stepBy(1000);
+        QCOMPARE(r.call->chosen(), end);
+        r.call->choose(end.addDays(2).toMSecsSinceEpoch());
+        QCOMPARE(r.call->chosen(), end);
+        r.call->choose(start.addDays(-2).toMSecsSinceEpoch());
+        QCOMPARE(r.call->chosen(), start);
+    }
+    void sheetContents()
+    {
+        Rig r;
+        const CallState st = r.state();
+        const CallArea east = r.area(kEast);
+        const int idx = 36; // 18:00
+        r.call->choose(st.times[idx].toMSecsSinceEpoch());
+        QCOMPARE(r.call->step(), idx);
+        const AreaInfo info = areaAt(st.series[kEast], idx, st.times);
+        const SheetLines lines = sheetLines(info, east, r.settings->unitPrefs());
+
+        QVariantMap sh = r.call->sheet(kEast);
+        QCOMPARE(sh.value(QStringLiteral("title")).toString(), QStringLiteral("Jeff Head"));
+        QCOMPARE(sh.value(QStringLiteral("subtitle")).toString(), QStringLiteral("east flank"));
+        QCOMPARE(sh.value(QStringLiteral("word")).toString(), lines.verdict);
+        QCOMPARE(sh.value(QStringLiteral("color")).toString(), scoreColor(info.score).name());
+        QCOMPARE(sh.value(QStringLiteral("bottom")).toString(), lines.bottom);
+        QCOMPARE(sh.value(QStringLiteral("bait")).toString(), lines.bait);
+        QCOMPARE(sh.value(QStringLiteral("depth")).toString(), lines.depth);
+        QCOMPARE(sh.value(QStringLiteral("best")).toString(), lines.best);
+        QCOMPARE(sh.value(QStringLiteral("distance")).toString(), QString());
+
+        const QVariantList steps = r.call->day().value(QStringLiteral("steps")).toList();
+        const QVariantList strip = sh.value(QStringLiteral("strip")).toList();
+        QCOMPARE(strip.size(), steps.size());
+        int stripIndex = -1;
+        for (int i = 0; i < steps.size(); ++i) {
+            const QDateTime t = QDateTime::fromMSecsSinceEpoch(steps[i].toMap().value(QStringLiteral("t")).toLongLong());
+            if (t == st.times[idx]) stripIndex = i;
+            const int k = stepIndex(st.times, t);
+            QCOMPARE(strip[i].toString(), k < 0 ? QStringLiteral("#9aa3ab") : scoreColor(st.series[kEast].score[k]).name());
+        }
+        QVERIFY(stripIndex > 0);
+        QCOMPARE(sh.value(QStringLiteral("stripIndex")).toInt(), stripIndex);
+
+        r.at(east.centroid.lat, east.centroid.lon);
+        QCOMPARE(r.call->sheet(kEast).value(QStringLiteral("distance")).toString(), QStringLiteral("You are here"));
+        const CallArea lone = r.area(kLone);
+        r.at(lone.centroid.lat, lone.centroid.lon);
+        const double nm = distanceM(lone.centroid, east.centroid) / 1852.0;
+        QCOMPARE(r.call->sheet(kEast).value(QStringLiteral("distance")).toString(),
+                 QString::number(nm, 'f', 1) + QStringLiteral(" nm"));
+        // An id not in the areas file has no sheet.
+        QCOMPARE(r.call->sheet(QStringLiteral("nope")), QVariantMap());
+    }
+    void dayCounts()
+    {
+        Rig r;
+        const CallState st = r.state();
+        QList<const CallSeries*> all;
+        for (const CallSeries& s : st.series) all.append(&s);
+        const QVariantMap day = r.call->day();
+        QVERIFY(!day.value(QStringLiteral("tomorrow")).toBool());
+        const QVariantList steps = day.value(QStringLiteral("steps")).toList();
+        QVERIFY(steps.size() > 4);
+        int outside = 0, fish = 0;
+        for (int i = 0; i < steps.size(); ++i) {
+            const QVariantMap m = steps[i].toMap();
+            const QDateTime t = QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("t")).toLongLong());
+            QCOMPARE(m.value(QStringLiteral("label")).toString(), t.toLocalTime().toString(QStringLiteral("HH:mm")));
+            const int k = stepIndex(st.times, t);
+            QCOMPARE(m.value(QStringLiteral("inCall")).toBool(), k >= 0);
+            if (k < 0) {
+                ++outside;
+                QCOMPARE(m.value(QStringLiteral("count")).toInt(), 0);
+            } else {
+                QCOMPARE(m.value(QStringLiteral("count")).toInt(), fishCounts(all, k, k).at(0));
+                fish += m.value(QStringLiteral("count")).toInt();
+            }
+            if (t == pdt(10, 25, 16, 0)) QCOMPARE(day.value(QStringLiteral("nowIndex")).toInt(), i);
+        }
+        QVERIFY(outside > 0);
+        QVERIFY(fish > 0);
+        QCOMPARE(day.value(QStringLiteral("lookingAt")).toString(), QStringLiteral("Now · 16:07"));
+        QVERIFY(day.contains(QStringLiteral("dawn")) && day.contains(QStringLiteral("dusk")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstFishingCall)
+#include "tst_fishingcall.moc"
