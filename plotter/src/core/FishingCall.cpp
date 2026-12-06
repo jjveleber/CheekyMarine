@@ -5,6 +5,7 @@
 #include "core/VesselModel.h"
 #include <QJsonArray>
 #include <QtDebug>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -49,6 +50,19 @@ void FishingCall::reload()
     m_state.reset();
     if (const auto body = m_store.areas())
         if (auto areas = parseCallAreas(*body)) m_areas = std::move(*areas);
+    m_areaBoxes.clear();
+    for (const CallArea& a : m_areas) {
+        if (a.ring.isEmpty()) continue;
+        Box b{a.ring[0].lat, a.ring[0].lon, a.ring[0].lat, a.ring[0].lon};
+        for (const LatLon& p : a.ring) {
+            b.south = std::min(b.south, p.lat);
+            b.north = std::max(b.north, p.lat);
+            b.west = std::min(b.west, p.lon);
+            b.east = std::max(b.east, p.lon);
+        }
+        m_areaBoxes.insert(a.id, b);
+    }
+    m_inView = inViewIds();
     if (const auto body = m_store.state()) {
         if (auto state = parseCallState(*body)) {
             m_state = std::move(*state);
@@ -70,6 +84,27 @@ void FishingCall::reload()
     m_fieldsKey = fieldsKey();
     emit changed();
     emit timeChanged();
+}
+
+void FishingCall::setVisibleBounds(double south, double west, double north, double east)
+{
+    m_view = Box{south, west, north, east};
+    auto ids = inViewIds();
+    if (ids == m_inView) return;
+    m_inView = std::move(ids);
+    emit timeChanged();
+}
+
+std::optional<QSet<QString>> FishingCall::inViewIds() const
+{
+    if (!m_view) return std::nullopt;
+    QSet<QString> out;
+    for (auto it = m_areaBoxes.cbegin(); it != m_areaBoxes.cend(); ++it) {
+        const Box& b = it.value();
+        if (b.south <= m_view->north && b.north >= m_view->south && b.west <= m_view->east && b.east >= m_view->west)
+            out.insert(it.key());
+    }
+    return out;
 }
 
 int FishingCall::step() const { return m_state ? stepIndex(m_state->times, chosen()) : -1; }
@@ -147,9 +182,10 @@ QVariantMap FishingCall::day() const
 
     QList<int> counts;
     if (m_state) {
-        QList<const CallSeries*> all;
-        for (const CallSeries& s : m_state->series) all.append(&s);
-        counts = fishCounts(all, 0, int(m_state->times.size()) - 1);
+        QList<const CallSeries*> inView;
+        for (auto it = m_state->series.cbegin(); it != m_state->series.cend(); ++it)
+            if (!m_inView || m_inView->contains(it.key())) inView.append(&it.value());
+        counts = fishCounts(inView, 0, int(m_state->times.size()) - 1);
     }
     const QDateTime nowStep = floor15(now);
     int nowIndex = -1;

@@ -1944,7 +1944,9 @@ private slots:
         r.ctrl->setCallStep(5);
         QCOMPARE(r.map.calls, (QStringList{"paint:cm-call-fill:fill-color", "paint:cm-call-line:line-color"}));
         // no raw strings here: moc misreads a "#" inside one
-        const QJsonValue want = json("[\"case\", [\"<\", [\"at\", 5, [\"get\", \"s\"]], 0], \"#9aa3ab\","
+        // A step past the end of a feature's scores is grey, not an expression error (black fill).
+        const QJsonValue want = json("[\"case\", [\">=\", 5, [\"length\", [\"get\", \"s\"]]], \"#9aa3ab\","
+                                     "[\"<\", [\"at\", 5, [\"get\", \"s\"]], 0], \"#9aa3ab\","
                                      "[\"interpolate\", [\"linear\"], [\"at\", 5, [\"get\", \"s\"]], 0, \"#5b6b7b\", 0.1, \"#f08c3c\","
                                      "0.25, \"#f0c34c\", 0.5, \"#a8d94c\", 0.75, \"#35d07f\", 1, \"#5effa8\"]]");
         QCOMPARE(r.map.layers.value("cm-call-fill")["paint"].toObject()["fill-color"], want);
@@ -1992,7 +1994,8 @@ private slots:
             QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("visible"));
         // red strength
         r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}, {"fill", "light"}, {"night", "red"}});
-        const QJsonValue red = json("[\"case\", [\"<\", [\"at\", 1, [\"get\", \"s\"]], 0], \"#1a0000\","
+        const QJsonValue red = json("[\"case\", [\">=\", 1, [\"length\", [\"get\", \"s\"]]], \"#1a0000\","
+                                    "[\"<\", [\"at\", 1, [\"get\", \"s\"]], 0], \"#1a0000\","
                                     R"(["rgba", 255, ["*", 40, ["at", 1, ["get", "s"]]], 0,)"
                                     R"(["+", 0.12, ["*", 0.6, ["at", 1, ["get", "s"]]]]]])");
         QCOMPARE(paint("cm-call-fill", "fill-color"), red);

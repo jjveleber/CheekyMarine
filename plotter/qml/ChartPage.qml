@@ -49,8 +49,9 @@ Item {
     readonly property real callBarHeight: dayBar.visible ? dayBar.height : 0
     readonly property real callTop: callBarTop ? callBarHeight : 0
     readonly property real callBottom: callBarTop ? 0 : callBarHeight
-    // Area taps on the chart: the call on and its areas shown.
+    // Area taps on the chart: the call on and its areas shown (not hidden by "Areas at night: Hide").
     readonly property bool areasTappable: callOn && draft.call.areas !== "hide"
+                                          && !(Theme.palette === "night" && draft.call.night === "hide")
     property string sheetArea: ""      // the area whose sheet is open, "" = none
     function openArea(id) {
         if (!callOn || id === "") return
@@ -62,7 +63,11 @@ Item {
         sheetArea = ""
         chart.setCallSelected("")
     }
-    onCallOnChanged: if (!callOn) closeArea()
+    // Off also closes a tap-mode bar, so the fields go back to now (spec 6.6).
+    onCallOnChanged: if (!callOn) {
+        closeArea()
+        if (call) call.barOpen = false
+    }
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0

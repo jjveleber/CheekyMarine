@@ -33,6 +33,7 @@
 #include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QPointF>
+#include <algorithm>
 #include <optional>
 #include <QQmlApplicationEngine>
 #include <QtQml/qqmlextensionplugin.h>
@@ -376,6 +377,31 @@ int main(int argc, char* argv[]) {
     QObject::connect(&call, &FishingCall::timeChanged, &chart, applyCallStep);
     QObject::connect(&draft, &ViewDraft::callChanged, &chart, applyCallStyle);
     QObject::connect(&palette, &PaletteController::paletteChanged, &chart, applyCallStyle);
+
+    // The day bar counts areas in view (spec 6.5): the map's box goes to the call at most every
+    // 300 ms after a camera change, not every frame of a pan. Not restarted while pending, so a
+    // follow camera that moves often still updates it; the call signals only when the areas in view change.
+    QTimer callBoundsTimer;
+    callBoundsTimer.setSingleShot(true);
+    callBoundsTimer.setInterval(300);
+    const auto boundsSoon = [&callBoundsTimer] {
+        if (!callBoundsTimer.isActive()) callBoundsTimer.start();
+    };
+    QObject::connect(mapItem.get(), &MapLibreChartMap::regionChanged, &callBoundsTimer, boundsSoon);
+    QObject::connect(&mapItem->port(), &ChartMap::viewportChanged, &callBoundsTimer, boundsSoon);
+    QObject::connect(&callBoundsTimer, &QTimer::timeout, &call, [&call, item = mapItem.get()] {
+        const double w = item->width(), h = item->height();
+        if (w < 1 || h < 1) return;
+        double south = 90, north = -90, west = 180, east = -180;
+        for (const QPointF px : {QPointF(0, 0), QPointF(w, 0), QPointF(0, h), QPointF(w, h)}) {
+            const LatLon c = item->port().toCoordinate(px);
+            south = std::min(south, c.lat);
+            north = std::max(north, c.lat);
+            west = std::min(west, c.lon);
+            east = std::max(east, c.lon);
+        }
+        call.setVisibleBounds(south, west, north, east);
+    });
 
     // The lock locks only from its button (or --lock). poll() runs every 100 ms while it is on, for
     // the unlock hold. The clock is monotonic: the wall clock steps when GPS or NTP corrects it.

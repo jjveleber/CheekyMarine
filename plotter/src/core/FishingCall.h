@@ -3,8 +3,10 @@
 #include "core/CallDay.h"
 #include "core/Fields.h"
 #include <QDateTime>
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QVariantMap>
 #include <functional>
@@ -44,6 +46,9 @@ public:
     bool chipAlert() const;
 
     void reload();                                   // from the store; connect to CallFetcher::callChanged
+    // The map's visible box: the day bar counts only areas whose box meets it (spec 6.5). Until the
+    // first call every area counts. Signals timeChanged only when the set of areas in view changes.
+    void setVisibleBounds(double south, double west, double north, double east);
     Q_INVOKABLE void choose(qint64 msSinceEpoch);    // snapped to 15 min, clamped to the day window
     Q_INVOKABLE void stepBy(int steps);
     Q_INVOKABLE void backToNow();
@@ -72,6 +77,11 @@ private:
     int fieldStep() const;
     QString fieldsKey() const;
     void onVessel();
+    std::optional<QSet<QString>> inViewIds() const;
+
+    struct Box {
+        double south, west, north, east;
+    };
 
     CallStore& m_store;
     VesselModel& m_vessel;
@@ -79,6 +89,9 @@ private:
     std::function<QDateTime()> m_now;
     std::optional<CallState> m_state;
     QList<CallArea> m_areas;
+    QHash<QString, Box> m_areaBoxes;   // each area's ring box, built on reload
+    std::optional<Box> m_view;         // the map's visible box; none = every area is in view
+    std::optional<QSet<QString>> m_inView; // ids whose box meets m_view
     QDateTime m_chosen; // invalid while at now
     bool m_barOpen = false;
     QString m_fieldsKey;

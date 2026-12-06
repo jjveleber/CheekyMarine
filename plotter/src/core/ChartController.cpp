@@ -652,7 +652,8 @@ void ChartController::applyCamera() {
 
 namespace {
 // Fill and outline color of the call areas at `step` (spec 6.4): the score ramp, or at night with
-// the red setting the red strength, both grey where the step has no score; plain grey for no call.
+// the red setting the red strength, both grey where the step has no score or is past the feature's
+// scores; plain grey for no call.
 QJsonValue callColor(int step, bool night, const QString& nightMode) {
     const QString grey = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
     if (step < 0) return grey;
@@ -661,7 +662,9 @@ QJsonValue callColor(int step, bool night, const QString& nightMode) {
         ? QJsonArray{"rgba", 255, QJsonArray{"*", 40, s}, 0, QJsonArray{"+", 0.12, QJsonArray{"*", 0.6, s}}}
         : QJsonArray{"interpolate", QJsonArray{"linear"}, s, 0, "#5b6b7b", 0.1, "#f08c3c", 0.25, "#f0c34c",
                      0.5, "#a8d94c", 0.75, "#35d07f", 1, "#5effa8"};
-    return QJsonArray{"case", QJsonArray{"<", s, 0}, grey, color};
+    // A step past the end of a feature's scores would make "at" fail and MapLibre fill black: grey instead.
+    return QJsonArray{"case", QJsonArray{">=", step, QJsonArray{"length", QJsonArray{"get", "s"}}}, grey,
+                      QJsonArray{"<", s, 0}, grey, color};
 }
 } // namespace
 

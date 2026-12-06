@@ -411,6 +411,40 @@ private slots:
         QCOMPARE(day.value(QStringLiteral("lookingAt")).toString(), QStringLiteral("Now · 16:07"));
         QVERIFY(day.contains(QStringLiteral("dawn")) && day.contains(QStringLiteral("dusk")));
     }
+    // Spec 6.5: the bars count only the areas in view. The box below holds 47.7388_122.4417 (fish
+    // steps) and the no-fish areas east and south, but not the northeast flank (fish from step 22).
+    void dayCountsInView()
+    {
+        Rig r;
+        const CallState st = r.state();
+        QList<const CallSeries*> inView;
+        for (auto it = st.series.cbegin(); it != st.series.cend(); ++it)
+            if (it.key() != kNorthEast) inView.append(&it.value());
+
+        QSignalSpy spy(r.call.get(), &FishingCall::timeChanged);
+        r.call->setVisibleBounds(47.70, -122.475, 47.743, -122.40);
+        QCOMPARE(spy.count(), 1);
+        const QVariantList steps = r.call->day().value(QStringLiteral("steps")).toList();
+        int fishSteps = 0;
+        for (const QVariant& v : steps) {
+            const QVariantMap m = v.toMap();
+            const int k = stepIndex(st.times, QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("t")).toLongLong()));
+            if (k < 0) continue;
+            QCOMPARE(m.value(QStringLiteral("count")).toInt(), fishCounts(inView, k, k).at(0));
+            fishSteps += m.value(QStringLiteral("count")).toInt();
+        }
+        QVERIFY(fishSteps > 0);
+
+        // A pan that keeps the same areas in view does not signal.
+        r.call->setVisibleBounds(47.701, -122.474, 47.742, -122.41);
+        QCOMPARE(spy.count(), 1);
+
+        // Bounds over open water only: every count is 0.
+        r.call->setVisibleBounds(47.0, -123.0, 47.1, -122.9);
+        QCOMPARE(spy.count(), 2);
+        for (const QVariant& v : r.call->day().value(QStringLiteral("steps")).toList())
+            QCOMPARE(v.toMap().value(QStringLiteral("count")).toInt(), 0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstFishingCall)

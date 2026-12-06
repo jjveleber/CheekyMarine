@@ -130,6 +130,8 @@ MapLibreChartMap::MapLibreChartMap(QQuickItem* parent) : QQuickItem(parent), m_p
     // Connected before the first load: the style-loaded change arrives inside setStyleJson.
     connect(m_map.get(), &QMapLibre::Map::mapChanged, this, [this](QMapLibre::Map::MapChange change) {
         if (change == QMapLibre::Map::MapChangeDidFinishLoadingStyle) emit m_port.styleLoaded();
+        if (change == QMapLibre::Map::MapChangeRegionDidChange || change == QMapLibre::Map::MapChangeRegionDidChangeAnimated)
+            emit regionChanged();
     });
     connect(m_map.get(), &QMapLibre::Map::mapLoadingFailed, this,
             [](QMapLibre::Map::MapLoadingFailure f, const QString& reason) {

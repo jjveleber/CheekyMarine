@@ -1594,4 +1594,30 @@ TestCase {
         verify(item(main, "areaSheet").visible, "the Area slot still opens it")
         compare(item(main, "areaSheet").areaId, "a7")
     }
+
+    // Areas at night: Hide draws no areas at night, so a tap there is a plain tap.
+    function test_nightHiddenAreasNoTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("night", "hide")
+        Theme.palette = "night"
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(plain.count, 1, "night hide: a plain tap")
+        compare(callStub.areaAts.length, 0)
+        verify(!item(main, "areaSheet").visible)
+        Theme.palette = "day"
+        tapMap(main)
+        verify(item(main, "areaSheet").visible, "by day the areas take taps again")
+    }
+
+    // Spec 6.6: turning the call Off closes a tap-mode bar, so the fields go back to now.
+    function test_callOffClosesBar() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        fixture.draft.setCall("on", false)
+        verify(!callStub.barOpen, "Off closes the bar and returns the chosen time to now")
+    }
 }

@@ -53,6 +53,7 @@ public:
 
 signals:
     void userGesture(); // forwarded to port().userGesture()
+    void regionChanged(); // MapLibre's region-did-change: after each camera change, including every pan step
 
 protected:
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
