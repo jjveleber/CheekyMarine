@@ -18,7 +18,7 @@ The plotter does not compute the call. wa-creel does, every 6 h, in the cloud. T
 1. Areas: wa-creel's shelf-edge polygons drawn on the chart, filled by score at the chosen time with wa-creel's color ramp (owner).
 2. Day bar: civil dawn minus 4 h to civil dusk plus 4 h in 15 min steps, with fish-count bars, dawn and dusk marked, tap or drag to move the time; areas, slots and sheet follow the chosen time (owner).
 3. Area sheet: tap an area for name, call word, bottom speed in the lead, bait, depth band, best window today, distance, and the area's day strip (owner).
-4. Slot fields: Area, Call and Bottom speed, usable in any slot or cell like the existing fields (owner).
+4. Slot fields: Area, Call and Bottom speed, usable in the slots of chart views (Nav and Fish) like the existing fields (owner).
 5. Call age: when the call was made and how far it reaches, always visible by default, and a clear state when there is no call for the chosen time (owner).
 6. Download: automatic whenever the tablet is online, plus Update now in Settings (owner).
 7. All of it is a per-view setting in the view's Setup sheet, with eight settings (owner, section 6.1).
@@ -56,7 +56,7 @@ The plotter does not compute the call. wa-creel does, every 6 h, in the cloud. T
 
 ### 6.1 Per-view settings (owner)
 
-A new **Fishing call** section in the Setup sheet of chart views (Nav and Fish), under Chart. Not shown for None views. Each pick writes into the draft, so the view beside the sheet follows at once, as Setup does today.
+A new **Fishing call** section in the Setup sheet of chart views (Nav and Fish), under Chart. None views (Big numbers) get nothing from this design: no Setup section, no fields in their cells. "Big Numbers doesn't have a chart at all so this functionality isn't needed for it at all" (owner, 2026-12-06). Each pick writes into the draft, so the view beside the sheet follows at once, as Setup does today.
 
 | Setting | Choices | Default |
 |---|---|---|
@@ -116,18 +116,18 @@ Matching the mockup:
 - **Age chip.** Top center of the chart: "Call from 06:12, good to 21:30" (times in local time). Stale when `stale` is true or the call is older than 7 h (wa-creel's `STALE_AFTER_S`): notice look, "Call from 06:12 is old". No call ever downloaded: "No fishing call yet: connect to a network". "Only when stale" hides the chip unless stale or missing.
 - **Area sheet.** Tap an area: a sheet from the right, the full height between the bars, covering the chart there, width about 90 mm clamped to leave half the chart visible (my call; the AIS sheet is a centered card and is not the model here). Name (feature `name`, split at the last comma onto two lines; about 80% of names are coordinate names like "Edge 48.998N 123.193W, south flank", which split the same way), call word with a color swatch, Bottom speed large with units, Bait ("Pushed up 09:40, fading" from `areaAt`), Depth band from the feature in the user's depth unit, Best today from the best-window helper, Distance from own ship in nm or "You are here", the day strip (one cell per step, a tick at the chosen time). Close with an X button (12 mm floor) or a tap on the chart outside the sheet. Leave room at the bottom for the coming Day chart button.
 - **Tap priority.** AIS target, then area. A tap on an area opens only its sheet; it does not bring back the tab bar (owner). The tab bar comes back from a tap on water outside the areas, as today. Own ship has no tap action today and gets none. Taps are ignored while touch lock is on, as for everything else.
-- **Area slot tap.** Live slots take no touches today (`SlotView.qml`, `enabled: editing || selected`) and a hold opens the slot editor. Keep that: the chart page tests whether a plain tap landed inside the Area slot's rectangle, and if so opens the sheet for the area own ship is in, or the nearest one. A hold still opens the slot editor. This is how the sheet is reached with areas hidden (my call). Cells on None views get no sheet: there is no chart to put it over.
+- **Area slot tap.** Live slots take no touches today (`SlotView.qml`, `enabled: editing || selected`) and a hold opens the slot editor. Keep that: the chart page tests whether a plain tap landed inside the Area slot's rectangle, and if so opens the sheet for the area own ship is in, or the nearest one. A hold still opens the slot editor. This is how the sheet is reached with areas hidden (my call).
 - **Stacking at the screen edge.** The day bar sits at the screen edge, then the notice bar, then the slot bar, each shrinking the chart inset in that order (my call).
 
 ### 6.6 Slot fields (owner: three fields)
 
-Add to `Field`:
+Add to `Field`, offered in the field picker of chart-view slots only, not in the cell picker of None views (owner):
 
 - **Area:** the area own ship is inside (polygon test), shown as its side words, for example "south flank". Outside every area: "Open water" and "Nearest: east flank, 0.2 nm" for the nearest within 2 nm (my call), else "Open water". No position: "No position".
 - **Call:** the call word and score for that area at the chosen time ("Fish now, 66"), "No call" when there is none.
 - **Bottom speed:** that area's bottom speed at the chosen time in the user's speed unit.
 
-On a view whose day bar is open they follow the chosen time, so a scrub shows what the boat's spot will be. Everywhere else (call Off, bar hidden, None views) they show now (my call: a number on screen must never silently show a future time). The chosen time is one app-wide value; switching views returns it to now. With Fishing call Off on the view the fields still work (the field is the user's choice), using the cached call.
+On a view whose day bar is open they follow the chosen time, so a scrub shows what the boat's spot will be. Everywhere else (call Off, bar hidden) they show now (my call: a number on screen must never silently show a future time). The chosen time is one app-wide value; switching views returns it to now. With Fishing call Off on the view the fields still work (the field is the user's choice), using the cached call.
 
 Names: the field shows the side words ("south flank") as its value under the fixed label "Area"; the full name is in the sheet (my call: coordinate names do not fit a slot, and the slot size clamp assumes a fixed label).
 
