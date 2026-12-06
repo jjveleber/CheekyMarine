@@ -63,6 +63,7 @@ class ViewDraft : public QObject {
     Q_PROPERTY(QString chart READ chart WRITE setChart NOTIFY chartChanged)
     Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged)
     Q_PROPERTY(bool favorite READ favorite WRITE setFavorite NOTIFY favoriteChanged)
+    Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
     Q_PROPERTY(QObject* slots READ slotsModel CONSTANT)
     Q_PROPERTY(QObject* cells READ cellsModel CONSTANT)
@@ -87,6 +88,7 @@ public:
     void setLayout(const QString& key);
     bool favorite() const { return m_view.favorite; }
     void setFavorite(bool on);
+    QVariantMap call() const;
     bool dirty() const { return m_dirty; }
     QObject* slotsModel() const { return m_slotsModel; }
     QObject* cellsModel() const { return m_cellsModel; }
@@ -99,6 +101,8 @@ public:
     // Unknown slot id or field: logged and ignored. sizeMm is rounded to 0.1 and floored at kMinSizeMm.
     Q_INVOKABLE void setSlot(const QString& slotId, bool on, const QString& field, double sizeMm);
     // Index outside the layout's cells or unknown field: logged and ignored.
+    // Unknown key or value: logged and ignored.
+    Q_INVOKABLE void setCall(const QString& key, const QVariant& value);
     Q_INVOKABLE void setCellField(int index, const QString& field);
 
 signals:
@@ -109,6 +113,7 @@ signals:
     void chartChanged();
     void layoutChanged();
     void favoriteChanged();
+    void callChanged();
     void dirtyChanged();
 
 private:

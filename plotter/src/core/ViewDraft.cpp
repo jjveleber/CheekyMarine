@@ -182,7 +182,7 @@ void ViewDraft::load(const View& view) {
     m_slotsModel->setSlotList(m_view.slotList);
     m_cellsModel->setFields(m_view.cells.fields);
     for (auto sig : {&ViewDraft::idChanged, &ViewDraft::nameChanged, &ViewDraft::shortNameChanged, &ViewDraft::iconChanged,
-                     &ViewDraft::chartChanged, &ViewDraft::layoutChanged, &ViewDraft::favoriteChanged})
+                     &ViewDraft::chartChanged, &ViewDraft::layoutChanged, &ViewDraft::favoriteChanged, &ViewDraft::callChanged})
         emit(this->*sig)();
     setDirty(false);
 }
@@ -209,6 +209,24 @@ void ViewDraft::setSlot(const QString& slotId, bool on, const QString& field, do
     if (s == cur) return;
     cur = s;
     m_slotsModel->setSlotList(m_view.slotList);
+    setDirty(true);
+}
+
+QVariantMap ViewDraft::call() const {
+    const ViewCall& c = m_view.call;
+    return {{"on", c.on},         {"areas", c.areas},         {"fill", c.fill}, {"night", c.night},
+            {"bar", c.bar},       {"barMode", c.barMode},     {"barCounts", c.barCounts}, {"chip", c.chip}};
+}
+
+void ViewDraft::setCall(const QString& key, const QVariant& value) {
+    ViewCall next = m_view.call;
+    if (!setViewCallValue(next, key, QJsonValue::fromVariant(value))) {
+        qWarning() << "view draft: rejected call setting" << key << value;
+        return;
+    }
+    if (next == m_view.call) return;
+    m_view.call = next;
+    emit callChanged();
     setDirty(true);
 }
 

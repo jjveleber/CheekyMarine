@@ -463,6 +463,27 @@ private slots:
         QCOMPARE(d.toView().slotList[int(SlotId::TR)].extra, (QJsonObject{{"glow", true}}));
     }
 
+    void draftSetCall() {
+        Env e;
+        QVERIFY(e.settings);
+        ViewDraft d(e.vessel, *e.settings);
+        d.load(shippedViews(5)[1]);
+        QVERIFY(d.call().value("on").toBool());
+        QSignalSpy callSpy(&d, &ViewDraft::callChanged);
+        d.setCall("bar", "left");
+        d.setCall("nope", "x");
+        d.setCall("bar", "bottom");
+        QVERIFY(!d.dirty());
+        QCOMPARE(callSpy.count(), 0);
+        d.setCall("bar", "top");
+        QVERIFY(d.dirty());
+        QCOMPARE(callSpy.count(), 1);
+        QCOMPARE(d.call().value("bar").toString(), QStringLiteral("top"));
+        QCOMPARE(d.toView().call.bar, QStringLiteral("top"));
+        d.setCall("on", false);
+        QVERIFY(!d.toView().call.on);
+    }
+
     void draftRoundTrip() {
         Env e;
         QVERIFY(e.settings);
