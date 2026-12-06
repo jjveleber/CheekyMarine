@@ -498,6 +498,7 @@ void ChartController::onStyleLoaded() {
     for (const QJsonObject& layer : runtimeLayers(overlayColours(m_palette),
                                                          trackColour(QColor(m_settings.trackColor()), m_palette),
                                                          m_settings.trackLineType())) m_map.addLayer(layer);
+    if (m_callAreas) addCallLayers(); // after the runtime layers: the fallback goes below them
     m_ready = true;
     applyDepthFilters();
     applyCamera();
@@ -647,4 +648,102 @@ void ChartController::applyCamera() {
     // Boat in the lower third: the centre is a sixth of the viewport height ahead of it.
     const LatLon c = destination(pos, bearing, m_map.viewportHeight() / 6 * metresPerPixel(pos.lat, zoom));
     m_map.setCamera(c.lat, c.lon, zoom, bearing);
+}
+
+namespace {
+// Fill and outline color of the call areas at `step` (spec 6.4): the score ramp, or at night with
+// the red setting the red strength, both grey where the step has no score; plain grey for no call.
+QJsonValue callColor(int step, bool night, const QString& nightMode) {
+    const QString grey = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
+    if (step < 0) return grey;
+    const QJsonArray s{"at", step, QJsonArray{"get", "s"}};
+    const QJsonArray color = night && nightMode == QLatin1String("red")
+        ? QJsonArray{"rgba", 255, QJsonArray{"*", 40, s}, 0, QJsonArray{"+", 0.12, QJsonArray{"*", 0.6, s}}}
+        : QJsonArray{"interpolate", QJsonArray{"linear"}, s, 0, "#5b6b7b", 0.1, "#f08c3c", 0.25, "#f0c34c",
+                     0.5, "#a8d94c", 0.75, "#35d07f", 1, "#5effa8"};
+    return QJsonArray{"case", QJsonArray{"<", s, 0}, grey, color};
+}
+} // namespace
+
+// The three call layers as they should be now (palette, view call settings, step, selection).
+QList<QJsonObject> ChartController::callLayers() const {
+    const bool night = m_palette == QLatin1String("night");
+    const QString fill = m_callStyle.value(QStringLiteral("fill"), QStringLiteral("medium")).toString();
+    const QString nightMode = m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString();
+    const bool visible = m_callStyle.value(QStringLiteral("on")).toBool()
+                         && m_callStyle.value(QStringLiteral("areas")).toString() != QLatin1String("hide")
+                         && !(night && nightMode == QLatin1String("hide"));
+    const double base = fill == QLatin1String("light") ? 0.35 : fill == QLatin1String("strong") ? 0.85 : 0.62;
+    const bool red = night && nightMode == QLatin1String("red");
+    const bool dim = night && nightMode == QLatin1String("dim");
+    const double fillOpacity = red ? 1.0 : dim ? 0.45 * base : base;
+    const double lineOpacity = dim ? 0.5 : 1.0;
+    const QString ink = night ? QStringLiteral("#c00000")
+                        : m_palette == QLatin1String("dusk") ? QStringLiteral("#e0e0e0") : QStringLiteral("#000000");
+    const QJsonValue color = callColor(m_callStep, night, nightMode);
+    const QJsonObject layout{{"visibility", visible ? "visible" : "none"}};
+    const QString source = QString::fromLatin1(OverlayIds::kCallSource);
+    return {
+        {{"id", OverlayIds::kCallFillLayer}, {"type", "fill"}, {"source", source}, {"layout", layout},
+         {"paint", QJsonObject{{"fill-color", color}, {"fill-opacity", fillOpacity}}}},
+        {{"id", OverlayIds::kCallLineLayer}, {"type", "line"}, {"source", source}, {"layout", layout},
+         {"paint", QJsonObject{{"line-color", color}, {"line-width", 1.5}, {"line-opacity", lineOpacity}}}},
+        {{"id", OverlayIds::kCallSelLayer}, {"type", "line"}, {"source", source}, {"layout", layout},
+         {"filter", QJsonArray{"==", QJsonArray{"get", "id"}, m_callSelected}},
+         {"paint", QJsonObject{{"line-color", ink}, {"line-width", 4}}}},
+    };
+}
+
+// Adds the call source and layers below the style's seabed-cmecs (above depth areas and contours,
+// below soundings, navaids and hazards); without it, on top of the style and below the runtime overlays.
+void ChartController::addCallLayers() {
+    m_map.setGeoJson(OverlayIds::kCallSource, *m_callAreas);
+    QString before = QStringLiteral("cm-tracks-line");
+    for (const QJsonValue& l : m_style[QStringLiteral("layers")].toArray())
+        if (l[QStringLiteral("id")].toString() == QLatin1String("seabed-cmecs")) before = QStringLiteral("seabed-cmecs");
+    for (const QJsonObject& layer : callLayers()) m_map.addLayer(layer, before);
+}
+
+void ChartController::applyCallStyle() {
+    if (!m_ready || !m_callAreas) return;
+    for (const QJsonObject& layer : callLayers()) {
+        const QString id = layer[QStringLiteral("id")].toString();
+        const QJsonObject layout = layer[QStringLiteral("layout")].toObject();
+        for (auto it = layout.begin(); it != layout.end(); ++it) m_map.setLayoutProperty(id, it.key(), it.value());
+        const QJsonObject paint = layer[QStringLiteral("paint")].toObject();
+        for (auto it = paint.begin(); it != paint.end(); ++it) m_map.setPaintProperty(id, it.key(), it.value());
+    }
+}
+
+void ChartController::setCallAreas(const QJsonObject& featureCollection) {
+    const bool onMap = m_ready && m_callAreas.has_value();
+    m_callAreas = featureCollection;
+    if (!m_ready) return;
+    if (onMap) m_map.setGeoJson(OverlayIds::kCallSource, *m_callAreas);
+    else addCallLayers();
+}
+
+void ChartController::setCallStep(int step) {
+    m_callStep = step;
+    if (!m_ready || !m_callAreas) return;
+    const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"),
+                                       m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString());
+    m_map.setPaintProperty(OverlayIds::kCallFillLayer, QStringLiteral("fill-color"), color);
+    m_map.setPaintProperty(OverlayIds::kCallLineLayer, QStringLiteral("line-color"), color);
+}
+
+void ChartController::setCallStyle(const QVariantMap& viewCall) {
+    m_callStyle = viewCall;
+    applyCallStyle();
+}
+
+void ChartController::setCallSelected(const QString& areaId) {
+    m_callSelected = areaId;
+    if (!m_ready || !m_callAreas) return;
+    m_map.setLayerFilter(OverlayIds::kCallSelLayer, QJsonArray{"==", QJsonArray{"get", "id"}, m_callSelected});
+}
+
+QVariantMap ChartController::coordinateAt(QPointF px) const {
+    const LatLon c = m_map.toCoordinate(px);
+    return {{QStringLiteral("lat"), c.lat}, {QStringLiteral("lon"), c.lon}};
 }
