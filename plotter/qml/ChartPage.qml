@@ -16,6 +16,10 @@ import QtQuick.Controls.Basic
 // slots, and takes no room) and a tap on one emits slotTapped; the selected slot shows its resize
 // handle. On a live view a 0.6 s hold on a shown slot emits slotHeld; while a slot is selected
 // (editing, or a hold's sheet open) zoom, Legend and Recenter hide, so none lies over its handle.
+// With a fishing call (`call`, and the view's call on) the day bar sits at the screen edge, then the
+// notice, then the slot bar, each shrinking the chart in that order (spec 6.5); in "tap" mode a
+// round clock button on the chart side of that edge opens it. The call's age chip is with the
+// top-center chips.
 Item {
     id: page
     required property QtObject chart   // ChartController
@@ -34,6 +38,16 @@ Item {
     // page coordinates.
     signal handleDragged(string slotId, real innerX, real innerY)
     signal plainTap()                  // a tap on the chart that is not on an AIS target
+    property QtObject call: null       // FishingCall, or null: no day bar, clock button or chip
+
+    // The view's call on and a call to show: the day bar, clock button and chip may show.
+    readonly property bool callOn: call !== null && draft.call.on === true
+    readonly property bool callBarAlways: callOn && draft.call.barMode === "always"
+    readonly property bool callBarTop: callOn && draft.call.bar === "top"
+    // The room the day bar takes at its edge (0 while it is closed or the call is off).
+    readonly property real callBarHeight: dayBar.visible ? dayBar.height : 0
+    readonly property real callTop: callBarTop ? callBarHeight : 0
+    readonly property real callBottom: callBarTop ? 0 : callBarHeight
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0
@@ -77,7 +91,7 @@ Item {
         return boxes
     }
     function clampSpace() {
-        return { pageWMm: (page.width - page.rightInset) / Units.pxPerMm, pageHMm: (page.height - noticeBar.height) / Units.pxPerMm }
+        return { pageWMm: (page.width - page.rightInset) / Units.pxPerMm, pageHMm: (page.height - noticeBar.height - page.callBarHeight) / Units.pxPerMm }
     }
     function drawnSizes() {
         const boxes = slotBoxes(s => s.sizeMm)
@@ -129,8 +143,8 @@ Item {
         // changes with the tab bar, so the chart does not shift when it slides.
         anchors {
             fill: parent
-            topMargin: page.topInset
-            bottomMargin: page.bottomInset > 0 ? page.bottomInset + noticeBar.height : 0
+            topMargin: page.callTop + page.topInset
+            bottomMargin: page.callBottom + (page.bottomInset > 0 ? page.bottomInset + noticeBar.height : 0)
             leftMargin: page.leftInset
             rightMargin: page.rightBarInset
         }
@@ -227,7 +241,7 @@ Item {
     Rectangle {
         id: noticeBar
         objectName: "noticeBar"
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: page.barInset }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: page.barInset; bottomMargin: page.callBottom }
         visible: page.noticeShown
         height: page.noticeShown ? noticeText.implicitHeight + Units.mm(1) : 0
         color: Theme.noticeBackground
@@ -270,16 +284,16 @@ Item {
             // The bars span their edge up to the strip (their text clipped there, in SlotView); Left
             // and Right sit between the Top and Bottom bars.
             width: horizontalBar ? Math.max(minimumSize, page.width - page.barInset) : implicitWidth
-            height: verticalBar ? Math.max(implicitHeight, page.height - page.topInset - page.bottomInset - noticeBar.height)
+            height: verticalBar ? Math.max(implicitHeight, page.height - page.callBarHeight - page.topInset - page.bottomInset - noticeBar.height)
                                 : implicitHeight
             x: slotId === "Left" ? 0
              : slotId === "Right" ? page.width - page.barInset - width
              : slotId === "TL" || slotId === "BL" ? cornerArea.x
              : slotId === "TR" || slotId === "BR" ? cornerArea.x + cornerArea.width - width
              : 0
-            y: slotId === "Top" ? 0
+            y: slotId === "Top" ? page.callTop
              : slotId === "Bottom" ? noticeBar.y - height
-             : verticalBar ? page.topInset
+             : verticalBar ? page.callTop + page.topInset
              : slotId === "TL" || slotId === "TR" ? cornerArea.y
              : cornerArea.y + cornerArea.height - height
 
@@ -297,6 +311,50 @@ Item {
     }
 
     function openLegend() { legendSheet.visible = true }
+
+    DayBar {
+        id: dayBar
+        anchors { left: parent.left; right: parent.right; rightMargin: page.barInset }
+        y: page.callBarTop ? 0 : page.height - height
+        visible: page.callOn && (page.callBarAlways || page.call.barOpen)
+        call: page.call
+        place: page.callBarTop ? "top" : "bottom"
+        mode: page.callBarAlways ? "always" : "tap"
+        counts: page.callOn && page.draft.call.barCounts === "on"
+        nightMode: page.callOn ? page.draft.call.night : "dim"
+        // The scrub row's edge: above Recenter (bottom) or below the top-center chips (top).
+        scrubEdge: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
+                 : recenterButton.visible ? recenterButton.y - page.margin : cornerArea.y + cornerArea.height
+        onHidden: page.call.barOpen = false
+    }
+    // An always-on bar keeps the chosen time: the call reads it while its bar is open.
+    Binding {
+        when: page.callBarAlways
+        target: page.call
+        property: "barOpen"
+        value: true
+    }
+    // Tap mode: opens the bar. Round, on the chart side of the bar's edge, clear of Recenter and the
+    // chips.
+    BigButton {
+        id: callClockButton
+        objectName: "callClockButton"
+        visible: page.callOn && !page.callBarAlways && !page.call.barOpen && !page.editing && page.selectedSlot === ""
+        x: !page.callBarTop && recenterButton.visible ? recenterButton.x - page.margin - width
+                                                      : shownCornerArea.x + (shownCornerArea.width - width) / 2
+        y: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
+                           : cornerArea.y + cornerArea.height - height
+        contentItem: Item {
+            Icon { anchors.centerIn: parent; width: Units.mm(7); height: width; name: "clock" }
+        }
+        background: Rectangle {
+            radius: width / 2
+            color: callClockButton.down ? Theme.buttonDown : Theme.button
+            border.color: Theme.buttonBorder
+            border.width: 1
+        }
+        onClicked: page.call.barOpen = true
+    }
 
     BigButton {
         id: recenterButton
@@ -377,6 +435,13 @@ Item {
                 font.pixelSize: Units.mm(5)
                 font.bold: true
             }
+        }
+        CallChip {
+            objectName: "callChip"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: page.callOn && !page.editing && (page.draft.call.chip === "always" || page.call.chipAlert)
+            text: page.callOn ? page.call.chip : ""
+            alert: page.callOn && page.call.chipAlert
         }
     }
 

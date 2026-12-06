@@ -53,6 +53,43 @@ TestCase {
             function scaleBy(f, p) { scales.push(f) }
         }
     }
+    // The FishingCall surface the chart page reads (Task 6): a day from 05:00 to 21:00 in 15 min
+    // steps, the call covering 06:00 to 18:00; the invokables record their calls.
+    QtObject {
+        id: callStub
+        property bool hasCall: true
+        property int step: 4
+        property var chosen: new Date(2026, 5, 1, 9, 0)
+        property bool atNow: true
+        property bool barOpen: false
+        property var day: ({})
+        property string chip: "Call from 06:12, good to 21:30"
+        property bool chipAlert: false
+        property var chooses: []
+        property var stepsBy: []
+        property int backToNows: 0
+        function choose(ms) { chooses.push(ms) }
+        function stepBy(n) { stepsBy.push(n) }
+        function backToNow() { backToNows++ }
+        function reset() {
+            const start = new Date(2026, 5, 1, 5, 0).getTime()
+            const steps = []
+            for (let i = 0; i <= 64; ++i) {
+                const t = start + i * 15 * 60000
+                const inCall = i >= 4 && i <= 52
+                steps.push({ t: t, label: Qt.formatTime(new Date(t), "HH:mm"), count: inCall ? i % 7 : 0, inCall: inCall })
+            }
+            day = { start: start, end: start + 64 * 15 * 60000, dawn: start + 30 * 60000, dusk: start + 15 * 3600000,
+                    tomorrow: false, nowIndex: 16, steps: steps, lookingAt: "Now \u00B7 09:00" }
+            chosen = new Date(2026, 5, 1, 9, 0)
+            barOpen = false
+            chip = "Call from 06:12, good to 21:30"
+            chipAlert = false
+            chooses = []
+            stepsBy = []
+            backToNows = 0
+        }
+    }
     Component { id: mainComp; Main {} }
     Component { id: splashComp; Splash {} }
 
@@ -64,6 +101,7 @@ TestCase {
         chartStub.zooms = []
         chartStub.target = undefined
         chartStub.fishAvailable = true
+        callStub.reset()
         Units.windowWidth = 1280
         Units.windowHeight = 800
         Units.diagonalIn = 10.1
@@ -71,9 +109,9 @@ TestCase {
 
     function cleanup() { Theme.palette = "day" }
 
-    function makeMain(w, h) {
+    function makeMain(w, h, call) {
         const main = createTemporaryObject(mainComp, testCase, {
-            width: w, height: h,
+            width: w, height: h, call: call === undefined ? null : call,
             chart: chartStub, chartMap: createTemporaryObject(mapStub, testCase), paletteController: paletteStub,
             settings: fixture.settings, vessel: fixture.vessel, appInfo: fixture.appInfo,
             views: fixture.views, draft: fixture.draft,
@@ -1220,5 +1258,183 @@ TestCase {
         off.noticeShown = true
         verify(notice.text !== "", "the pack has a notice")
         verify(notice.visible)
+    }
+
+    // The Fishing view (call on, bar at the bottom, tap mode) shown, with the call stub.
+    function fishMain(w, h) {
+        const main = makeMain(w, h, callStub)
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        compare(fixture.draft.id, "shipped-fish")
+        verify(fixture.draft.call.on)
+        return main
+    }
+    // The chart page y of `it`'s top and bottom.
+    function ys(it, main) {
+        const p = it.mapToItem(item(main, "chartPage"), 0, 0)
+        return { top: p.y, bottom: p.y + it.height }
+    }
+
+    function test_barTapMode_data() { return H.sizes().slice(0, 2) }
+    function test_barTapMode(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const bar = item(main, "dayBar")
+        const map = item(main, "mapArea")
+        const clock = item(main, "callClockButton")
+        verify(!bar.visible, "tap mode: closed")
+        compare(page.callBarHeight, 0)
+        verify(clock.visible, "the clock button opens it")
+        verify(clock.width >= Units.mm(12) - 0.5 && clock.height >= Units.mm(12) - 0.5)
+        const clockIcons = H.findAll(clock, it => it.sourceSize !== undefined && it.name !== undefined)
+        compare(clockIcons.length, 1, "the clock button is an icon")
+        compare(clockIcons[0].name, "clock")
+        tryCompare(clockIcons[0], "status", Image.Ready)
+        verify(ys(clock, main).bottom <= ys(item(main, "noticeBar"), main).top + 0.5, "clock on the chart side")
+        const mapBottom = ys(map, main).bottom
+        bar.hideAfterMs = 60000 // long enough to look at it
+        mouseClick(clock)
+        verify(callStub.barOpen)
+        verify(bar.visible)
+        verify(!clock.visible)
+        verify(page.callBarHeight > 0)
+        fuzzyCompare(bar.height, Units.mm(22), 0.5)
+        fuzzyCompare(ys(bar, main).bottom, page.height, 0.5, "the day bar at the screen edge")
+        fuzzyCompare(ys(item(main, "noticeBar"), main).bottom, ys(bar, main).top, 0.5, "the notice above the day bar")
+        fuzzyCompare(ys(map, main).bottom, mapBottom - page.callBarHeight, 0.5, "the chart inset grows by the bar")
+        H.checkBigButtons(testCase, Units, bar)
+        verify(item(main, "dayBarHide").visible, "a Hide button in tap mode")
+        bar.hideAfterMs = 50
+        tryCompare(callStub, "barOpen", false, 2000, "hidden after hideAfterMs with no touch")
+        verify(!bar.visible)
+        compare(page.callBarHeight, 0)
+        fuzzyCompare(ys(map, main).bottom, mapBottom, 0.5)
+
+        bar.hideAfterMs = 60000
+        mouseClick(clock)
+        verify(bar.visible)
+        mouseClick(item(main, "dayBarHide"))
+        verify(!callStub.barOpen, "Hide closes it at once")
+        verify(!bar.visible)
+    }
+
+    function test_barAlwaysTop() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("bar", "top")
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        const page = item(main, "chartPage")
+        const bar = item(main, "dayBar")
+        verify(bar.visible, "always mode: shown")
+        verify(callStub.barOpen, "an always-on bar keeps the chosen time")
+        verify(!item(main, "callClockButton").visible, "no clock button")
+        verify(!item(main, "dayBarHide").visible, "no Hide button")
+        fuzzyCompare(ys(bar, main).top, 0, 0.5, "the day bar at the top edge")
+        fuzzyCompare(page.callBarHeight, Units.mm(22), 0.5)
+        const top = H.byName(page, "slot-Top")
+        verify(top.visible)
+        fuzzyCompare(ys(top, main).top, ys(bar, main).bottom, 0.5, "the Top slot bar under the day bar")
+        verify(ys(H.byName(page, "slot-TL"), main).top >= ys(top, main).bottom - 0.5, "TL below both")
+        verify(ys(item(main, "mapArea"), main).top >= ys(top, main).bottom - 0.5, "the chart below both")
+        bar.hideAfterMs = 50
+        wait(200)
+        verify(bar.visible, "always mode does not hide")
+        verify(callStub.barOpen)
+    }
+
+    function test_scrubButtons() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        mouseClick(item(main, "callClockButton"))
+        const back = item(main, "scrubBack"), now = item(main, "scrubNow"), fwd = item(main, "scrubForward")
+        verify(!fwd.visible, "hidden until a tap on the track")
+        bar.scrubHideAfterMs = 60000
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        compare(callStub.chooses.length, 1, "a tap on the track picks a time")
+        for (const b of [back, now, fwd]) {
+            verify(b.visible, b.objectName)
+            verify(b.width >= Units.mm(12) - 0.5 && b.height >= Units.mm(12) - 0.5, b.objectName)
+            verify(ys(b, main).bottom <= ys(bar, main).top + 0.5, b.objectName + " above a bottom bar")
+            verify(ys(b, main).bottom <= ys(item(main, "noticeBar"), main).top + 0.5, b.objectName + " on the chart side")
+        }
+        verify(back.x < now.x && now.x < fwd.x, "<, now, > in a row")
+        const icons = H.findAll(now, it => it.sourceSize !== undefined && it.name !== undefined)
+        compare(icons.length, 1, "now is an icon")
+        compare(icons[0].name, "history")
+        tryCompare(icons[0], "status", Image.Ready)
+        mouseClick(fwd)
+        compare(callStub.stepsBy, [1])
+        mouseClick(back)
+        compare(callStub.stepsBy, [1, -1])
+        const nows = callStub.backToNows // the view switch went back to now too
+        mouseClick(now)
+        compare(callStub.backToNows, nows + 1)
+        bar.scrubHideAfterMs = 50
+        mouseClick(fwd) // a touch restarts the timer at the new length
+        tryVerify(() => !fwd.visible, 2000, "they hide after scrubHideAfterMs")
+        verify(bar.visible, "the bar stays")
+        mouseClick(item(main, "lookingAtButton"))
+        compare(callStub.backToNows, nows + 2, "Looking at goes back to now")
+    }
+
+    function test_dragMovesTime() {
+        const main = fishMain(1280, 800)
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        const y = track.height / 2
+        mousePress(track, track.width * 0.2, y)
+        for (let f = 0.3; f <= 0.81; f += 0.1) mouseMove(track, track.width * f, y)
+        mouseRelease(track, track.width * 0.8, y)
+        const c = callStub.chooses
+        verify(c.length >= 5, "choose on the press and every move: " + c.length)
+        for (let i = 1; i < c.length; ++i) verify(c[i] >= c[i - 1], "times increase")
+        verify(c[c.length - 1] > c[0])
+        const d = callStub.day
+        verify(c[0] >= d.start && c[c.length - 1] <= d.end, "inside the day window")
+        verify(chartStub.follow, "the drag did not pan the map")
+    }
+
+    function test_chipShown() {
+        const main = fishMain(1024, 600)
+        const chip = item(main, "callChip")
+        verify(chip.visible, "chip always: a fresh chip shows")
+        compare(chip.text, "Call from 06:12, good to 21:30")
+        verify(!chip.alert)
+        fixture.draft.setCall("chip", "stale")
+        verify(!chip.visible, "only when stale: a fresh chip hides")
+        callStub.chip = "Call from 06:12 is old"
+        callStub.chipAlert = true
+        verify(chip.visible, "an alert chip shows")
+        verify(chip.alert)
+        compare(chip.color, Theme.noticeBackground)
+        compare(chip.text, "Call from 06:12 is old")
+        const page = item(main, "chartPage")
+        const c = H.box(chip, page), area = H.box(item(main, "cornerArea"), page)
+        verify(c.y >= area.y - 0.5 && c.y + c.h <= area.y + area.h, "inside the chart area")
+    }
+
+    function test_callOffNothing() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("on", false)
+        callStub.barOpen = true
+        const page = item(main, "chartPage")
+        verify(!item(main, "dayBar").visible)
+        verify(!item(main, "callClockButton").visible)
+        verify(!item(main, "callChip").visible)
+        compare(page.callBarHeight, 0)
+        fixture.draft.setCall("barMode", "always")
+        verify(!item(main, "dayBar").visible)
+        compare(page.callBarHeight, 0)
+    }
+
+    function test_viewSwitchBackToNow() {
+        const main = makeMain(1024, 600, callStub)
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        const n = callStub.backToNows
+        verify(n >= 1, "a view switch goes back to now")
+        mouseClick(item(main, "tab-view-shipped-big"))
+        compare(callStub.backToNows, n + 1)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        compare(callStub.backToNows, n + 2)
     }
 }
