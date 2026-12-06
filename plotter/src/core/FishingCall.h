@@ -19,6 +19,7 @@ class VesselModel;
 class FishingCall : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool hasCall READ hasCall NOTIFY changed)
+    Q_PROPERTY(QDateTime generated READ generated NOTIFY changed) // the call's generated_at, invalid when none
     Q_PROPERTY(int step READ step NOTIFY timeChanged)            // chosen step in times, -1 when none
     Q_PROPERTY(QDateTime chosen READ chosen NOTIFY timeChanged)
     Q_PROPERTY(bool atNow READ atNow NOTIFY timeChanged)
@@ -32,6 +33,7 @@ public:
                 QObject* parent = nullptr);
 
     bool hasCall() const { return m_state.has_value(); }
+    QDateTime generated() const { return m_state ? m_state->generatedAt : QDateTime(); }
     int step() const;
     QDateTime chosen() const;
     bool atNow() const { return !m_chosen.isValid(); }

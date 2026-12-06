@@ -3,8 +3,11 @@
 #include "app/MapLibreChartMap.h"
 #include "core/AisModel.h"
 #include "core/AppInfo.h"
+#include "core/CallFetcher.h"
+#include "core/CallStore.h"
 #include "core/ChartController.h"
 #include "core/MonotonicClock.h"
+#include "core/FishingCall.h"
 #include "core/Geo.h"
 #include "core/N2kClient.h"
 #include "core/PackCatalog.h"
@@ -40,6 +43,7 @@
 #include <QScreen>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QUrl>
 #include <csignal>
 #include <cstdio>
 #include <memory>
@@ -276,9 +280,21 @@ int main(int argc, char* argv[]) {
     SignalBridge signalBridge{SIGINT, SIGTERM, SIGHUP};
     QObject::connect(&signalBridge, &SignalBridge::signaled, &app, [](int) { QCoreApplication::quit(); });
 
+    // The fishing call (spec 6): cached in a fishing-call folder beside plotter.db, checked now and
+    // every 15 min, and on Update now. Declared before the draft, which reads it, so it goes after it.
+    CallStore callStore(cli.value(dataOpt) + QStringLiteral("/fishing-call"));
+    QtHttpGetter callHttp;
+    CallFetcher fetcher(callHttp, callStore, [] { return QDateTime::currentDateTimeUtc(); });
+    const auto applyCallBaseUrl = [&] { fetcher.setBaseUrl(QUrl(settings.callBaseUrl())); };
+    applyCallBaseUrl();
+    QObject::connect(&settings, &Settings::callBaseUrlChanged, &fetcher, applyCallBaseUrl);
+    FishingCall call(callStore, vessel, settings, [] { return QDateTime::currentDateTime(); });
+    QObject::connect(&fetcher, &CallFetcher::callChanged, &call, &FishingCall::reload);
+
     // The saved views and the draft of the shown one (Main.qml loads the current view into it).
     ViewsModel views(*store, settings, [] { return QDateTime::currentSecsSinceEpoch(); });
     ViewDraft draft(vessel, settings);
+    draft.setFishingCall(&call);
     if (cli.isSet(viewOpt)) {
         const QString id = views.idOfShort(cli.value(viewOpt));
         if (id.isEmpty()) {
@@ -347,6 +363,20 @@ int main(int argc, char* argv[]) {
     applyPalette();
     QObject::connect(&palette, &PaletteController::paletteChanged, &chart, applyPalette);
 
+    // The call areas and the chosen step come from the same FishingCall state: reload emits changed
+    // (new areas, each with one score per step) before timeChanged (the step into them), so the map
+    // never gets a step past the end of an area's scores.
+    const auto applyCallAreas = [&] { chart.setCallAreas(call.areasGeoJson()); };
+    const auto applyCallStep = [&] { chart.setCallStep(call.step()); };
+    const auto applyCallStyle = [&] { chart.setCallStyle(draft.call()); };
+    applyCallAreas();
+    applyCallStep();
+    applyCallStyle();
+    QObject::connect(&call, &FishingCall::changed, &chart, applyCallAreas);
+    QObject::connect(&call, &FishingCall::timeChanged, &chart, applyCallStep);
+    QObject::connect(&draft, &ViewDraft::callChanged, &chart, applyCallStyle);
+    QObject::connect(&palette, &PaletteController::paletteChanged, &chart, applyCallStyle);
+
     // The lock locks only from its button (or --lock). poll() runs every 100 ms while it is on, for
     // the unlock hold. The clock is monotonic: the wall clock steps when GPS or NTP corrects it.
     TouchLock touchLock(monotonicMsClock());
@@ -372,6 +402,8 @@ int main(int argc, char* argv[]) {
                                  {"draft", QVariant::fromValue(&draft)},
                                  {"touchLock", QVariant::fromValue(&touchLock)},
                                  {"tracksController", QVariant::fromValue(&tracksController)},
+                                 {"call", QVariant::fromValue(&call)},
+                                 {"fetcher", QVariant::fromValue(&fetcher)},
                                  {"page", cli.isSet(pageOpt) ? cli.value(pageOpt) : QStringLiteral("view")},
                                  {"legendOpen", cli.value(sheetOpt) == "legend"},
                                  {"editorOpen", editorOpen},
@@ -444,5 +476,6 @@ int main(int argc, char* argv[]) {
     if (cli.isSet(exitAfterOpt)) QTimer::singleShot(exitAfterMs, &app, &QCoreApplication::quit);
 
     client.start();
+    fetcher.start();
     return app.exec();
 }

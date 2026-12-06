@@ -7,6 +7,8 @@ Item {
     id: page
     required property QtObject settings // Settings
     property real rightInset: 0         // the tab bar strip over the page's right edge
+    property QtObject call: null        // FishingCall: the cached call's generated time
+    property QtObject fetcher: null     // CallFetcher; null: no Fishing call block
     signal showAbout()
 
     objectName: "settingsPage"
@@ -37,6 +39,14 @@ Item {
         return depthUnit === "ft" ? Math.round(v) + " ft" : v.toFixed(1) + " " + depthUnit
     }
     function round4(x) { return Math.round(x * 10000) / 10000 }
+
+    // "Oct 25 16:07" in local time, or `none` for a missing or invalid time.
+    readonly property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    function callTime(d, none) {
+        if (!d || isNaN(d.getTime())) return none
+        const two = n => (n < 10 ? "0" : "") + n
+        return monthNames[d.getMonth()] + " " + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes())
+    }
 
     // Why Settings refused the depths (Settings::depthsProblem), worded in the current depth unit.
     function problemText(p) {
@@ -281,6 +291,50 @@ Item {
                     }
                 }
             }
+            // Fishing call (spec 6.7): the wa-creel download. Per-view settings are in Setup.
+            Column {
+                visible: page.fetcher !== null
+                width: column.width
+                spacing: Units.mm(2)
+                Label {
+                    text: "Fishing call"
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4.5)
+                    font.bold: true
+                }
+                Label {
+                    objectName: "callLastCheck"
+                    text: "Last check: " + page.callTime(page.fetcher ? page.fetcher.lastCheck : null, "Never")
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                }
+                Label {
+                    objectName: "callGenerated"
+                    text: "Call from: " + page.callTime(page.call ? page.call.generated : null, "None yet")
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                }
+                BigButton {
+                    objectName: "callUpdateNow"
+                    width: Units.mm(40)
+                    text: "Update now"
+                    onClicked: page.fetcher.updateNow()
+                }
+                Label {
+                    objectName: "callResult"
+                    visible: text !== ""
+                    width: column.width
+                    text: page.fetcher ? page.fetcher.lastResult : ""
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                    wrapMode: Text.WordWrap
+                }
+                ChoiceRow {
+                    objectName: "row-callBaseUrl"
+                    text: "Base URL: " + page.settings.callBaseUrl
+                    onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
+                }
+            }
             ChoiceRow {
                 objectName: "aboutButton"
                 text: "About"
@@ -338,6 +392,12 @@ Item {
                 }
             }
         }
+    }
+
+    Keyboard {
+        id: keyboard
+        rightInset: page.rightInset
+        onAccepted: (text) => page.settings.callBaseUrl = text.trim()
     }
 
     TrackColorSheet {

@@ -162,6 +162,13 @@ private slots:
         QVERIFY(r.call->chipAlert());
         QCOMPARE(r.call->fieldValue(Field::Call), QStringLiteral("No call"));
         QVERIFY(r.call->areasGeoJson().value(QStringLiteral("features")).toArray().isEmpty());
+        QVERIFY(!r.call->property("generated").toDateTime().isValid());
+    }
+    void generatedTime()
+    {
+        Rig r;
+        QCOMPARE(r.call->property("generated").toDateTime(), r.state().generatedAt);
+        QVERIFY(r.call->property("generated").toDateTime().isValid());
     }
     void areaFieldCases()
     {

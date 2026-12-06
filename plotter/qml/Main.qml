@@ -18,6 +18,7 @@ ApplicationWindow {
     required property QtObject touchLock          // TouchLock
     required property QtObject tracksController   // TracksController
     property QtObject call: null                  // FishingCall (null: no fishing call UI)
+    property QtObject fetcher: null               // CallFetcher (null: no Fishing call block in Settings)
     // home, view (the shown view), tracks, settings or about
     property string page: "view"
     property bool legendOpen: false // dev option --sheet legend
@@ -255,6 +256,8 @@ ApplicationWindow {
             }
             SettingsPage {
                 settings: root.settings
+                call: root.call
+                fetcher: root.fetcher
                 rightInset: tabBar.width
                 onShowAbout: root.page = "about"
             }
