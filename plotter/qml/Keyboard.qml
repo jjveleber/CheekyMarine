@@ -4,13 +4,15 @@ import QtQuick.Controls.Basic
 // The on-screen keyboard: a full-page overlay with the typed text and its count over the key rows.
 // open() shows it; Done emits accepted(text), Cancel emits cancelled() and puts the old text back;
 // both close it. shift is on when opened with empty text, turns off after one letter, and toggles by
-// its key. Typing past maxChars does nothing, and Done needs some text.
+// its key. Typing past maxChars does nothing, and Done needs some text. The ?123 key swaps the letter
+// rows for symbols (for URLs and names) and ABC swaps them back; open() starts on the letters.
 Rectangle {
     id: keyboard
     property string title: ""
     property string text: ""
     property int maxChars: 24
     property bool shift: false
+    property bool symbols: false
     property real rightInset: 0
     property string _old: ""
     signal accepted(string text)
@@ -27,6 +29,7 @@ Rectangle {
         keyboard.text = text.slice(0, maxChars)
         _old = keyboard.text
         shift = keyboard.text.length === 0
+        symbols = false
         visible = true
     }
     function type(ch) {
@@ -96,8 +99,8 @@ Rectangle {
         }
 
         KeyRow { keys: "1234567890" }
-        KeyRow { keys: "QWERTYUIOP" }
-        KeyRow { keys: "ASDFGHJKL" }
+        KeyRow { keys: keyboard.symbols ? "-/:;()$&@\"" : "QWERTYUIOP" }
+        KeyRow { keys: keyboard.symbols ? "._,?!'=+#" : "ASDFGHJKL" }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Units.mm(1)
@@ -106,11 +109,12 @@ Rectangle {
                 width: Units.mm(20)
                 padding: 0
                 text: "Shift"
+                visible: !keyboard.symbols
                 highlighted: keyboard.shift
                 onClicked: keyboard.shift = !keyboard.shift
             }
             Repeater {
-                model: "ZXCVBNM".split("")
+                model: (keyboard.symbols ? "%*~^|<>" : "ZXCVBNM").split("")
                 Key { required property string modelData; label: modelData }
             }
             BigButton {
@@ -136,8 +140,15 @@ Rectangle {
                 }
             }
             BigButton {
+                objectName: "key-symbols"
+                width: Units.mm(20)
+                padding: 0
+                text: keyboard.symbols ? "ABC" : "?123"
+                onClicked: keyboard.symbols = !keyboard.symbols
+            }
+            BigButton {
                 objectName: "key-space"
-                width: Units.mm(65)
+                width: Units.mm(44)
                 padding: 0
                 text: "Space"
                 onClicked: keyboard.type(" ")

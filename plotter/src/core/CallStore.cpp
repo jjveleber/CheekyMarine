@@ -13,6 +13,14 @@ const QString kMeta = QStringLiteral("meta.json");
 
 QString stamp(const QDateTime& t) { return t.isValid() ? t.toUTC().toString(Qt::ISODate) : QString(); }
 QDateTime unstamp(const QString& s) { return s.isEmpty() ? QDateTime() : QDateTime::fromString(s, Qt::ISODate); }
+QSet<QString> idsOf(const CallState& s) { return QSet<QString>(s.series.keyBegin(), s.series.keyEnd()); }
+QSet<QString> idsOf(const QList<CallArea>& areas)
+{
+    QSet<QString> ids;
+    for (const CallArea& a : areas)
+        ids.insert(a.id);
+    return ids;
+}
 }
 
 CallStore::CallStore(QString dir)
@@ -68,10 +76,41 @@ void CallStore::saveMeta(const Meta& meta)
     write(kMeta, QJsonDocument(o).toJson(QJsonDocument::Compact));
 }
 
+std::optional<QSet<QString>> CallStore::areaIds() const
+{
+    if (!m_areaIds)
+        if (const auto body = areas())
+            if (const auto parsed = parseCallAreas(*body))
+                m_areaIds = idsOf(*parsed);
+    return m_areaIds;
+}
+
+std::optional<CallState> CallStore::parsedState() const
+{
+    if (!m_state)
+        if (const auto body = state())
+            if (auto parsed = parseCallState(*body))
+                m_state = std::move(*parsed);
+    return m_state;
+}
+
+std::optional<QSet<QString>> CallStore::stateIds() const
+{
+    const auto s = parsedState();
+    return s ? std::optional(idsOf(*s)) : std::nullopt;
+}
+
 bool CallStore::saveState(const QByteArray& body, const QString& etag)
 {
-    if (!parseCallState(body) || !write(kState, body))
+    auto parsed = parseCallState(body);
+    return parsed && saveState(body, etag, std::move(*parsed));
+}
+
+bool CallStore::saveState(const QByteArray& body, const QString& etag, CallState parsed)
+{
+    if (!write(kState, body))
         return false;
+    m_state = std::move(parsed);
     Meta m = meta();
     m.etag = etag;
     saveMeta(m);
@@ -80,8 +119,10 @@ bool CallStore::saveState(const QByteArray& body, const QString& etag)
 
 bool CallStore::saveAreas(const QByteArray& body, const QString& lastModified)
 {
-    if (!parseCallAreas(body) || !write(kAreas, body))
+    const auto parsed = parseCallAreas(body);
+    if (!parsed || !write(kAreas, body))
         return false;
+    m_areaIds = idsOf(*parsed);
     Meta m = meta();
     m.lastModified = lastModified;
     saveMeta(m);

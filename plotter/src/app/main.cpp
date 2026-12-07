@@ -164,11 +164,14 @@ int main(int argc, char* argv[]) {
     QCommandLineOption panPathOpt("pan-path", "Pan the chart through LAT,LON,ZOOM;LAT,LON,ZOOM;... again and again (follow off).", "path");
     QCommandLineOption panLegOpt("pan-leg-ms", "Time for each --pan-path leg (default 1500).", "ms");
     QCommandLineOption positionOpt("position", "Chart center while there is no vessel position.", "lat,lon");
+    QCommandLineOption noCallFetchOpt("no-call-fetch", "Do not check wa-creel at start or every 15 min (Update now still does).");
     for (QCommandLineOption* o : {&positionOpt, &shotOpt, &shotAfterOpt, &paletteOpt, &viewOpt, &pageOpt, &editorOpt, &sheetOpt,
-                                  &lockOpt, &recordOpt, &exitAfterOpt, &frameStatsOpt, &seedTrackOpt, &panPathOpt, &panLegOpt})
+                                  &lockOpt, &recordOpt, &exitAfterOpt, &frameStatsOpt, &seedTrackOpt, &panPathOpt, &panLegOpt,
+                                  &noCallFetchOpt})
         o->setFlags(QCommandLineOption::HiddenFromHelp);
     cli.addOptions({positionOpt, socketOpt, packsOpt, dataOpt, windowOpt, fullscreenOpt, shotOpt, shotAfterOpt, paletteOpt, viewOpt, pageOpt,
-                    editorOpt, sheetOpt, lockOpt, recordOpt, exitAfterOpt, frameStatsOpt, seedTrackOpt, panPathOpt, panLegOpt});
+                    editorOpt, sheetOpt, lockOpt, recordOpt, exitAfterOpt, frameStatsOpt, seedTrackOpt, panPathOpt, panLegOpt,
+                    noCallFetchOpt});
     cli.process(app);
 
     QSize windowSize;
@@ -377,8 +380,7 @@ int main(int argc, char* argv[]) {
     applyCallStyle();
     QObject::connect(&call, &FishingCall::changed, &chart, applyCallAreas);
     QObject::connect(&call, &FishingCall::timeChanged, &chart, applyCallStep);
-    QObject::connect(&draft, &ViewDraft::callChanged, &chart, applyCallStyle);
-    QObject::connect(&palette, &PaletteController::paletteChanged, &chart, applyCallStyle);
+    QObject::connect(&draft, &ViewDraft::callChanged, &chart, applyCallStyle); // a palette change re-adds the layers
 
     // The day bar counts areas in view (spec 6.5): the map's box goes to the call at most every
     // 300 ms after a camera change, not every frame of a pan. Not restarted while pending, so a
@@ -392,17 +394,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(mapItem.get(), &MapLibreChartMap::regionChanged, &callBoundsTimer, boundsSoon);
     QObject::connect(&mapItem->port(), &ChartMap::viewportChanged, &callBoundsTimer, boundsSoon);
     QObject::connect(&callBoundsTimer, &QTimer::timeout, &call, [&call, item = mapItem.get()] {
-        const double w = item->width(), h = item->height();
-        if (w < 1 || h < 1) return;
-        double south = 90, north = -90, west = 180, east = -180;
-        for (const QPointF px : {QPointF(0, 0), QPointF(w, 0), QPointF(0, h), QPointF(w, h)}) {
-            const LatLon c = item->port().toCoordinate(px);
-            south = std::min(south, c.lat);
-            north = std::max(north, c.lat);
-            west = std::min(west, c.lon);
-            east = std::max(east, c.lon);
-        }
-        call.setVisibleBounds(south, west, north, east);
+        const auto b = viewBox(item->width(), item->height(), [item](QPointF px) { return item->port().toCoordinate(px); });
+        if (b) call.setVisibleBounds(b->south, b->west, b->north, b->east);
     });
 
     // The lock locks only from its button (or --lock). poll() runs every 100 ms while it is on, for
@@ -504,6 +497,9 @@ int main(int argc, char* argv[]) {
     if (cli.isSet(exitAfterOpt)) QTimer::singleShot(exitAfterMs, &app, &QCoreApplication::quit);
 
     client.start();
-    fetcher.start();
+    // Dev runs (screenshots, timed or panned runs, --no-call-fetch) show the cached call and leave the
+    // live wa-creel server alone.
+    const bool devRun = !shots.isEmpty() || cli.isSet(exitAfterOpt) || cli.isSet(panPathOpt) || cli.isSet(noCallFetchOpt);
+    if (!devRun) fetcher.start();
     return app.exec();
 }

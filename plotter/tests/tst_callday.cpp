@@ -83,10 +83,11 @@ private slots:
     }
     void dstDays()
     {
-        // Fall back (2026-11-01) and spring forward (2027-03-14), Seattle.
-        const struct { const char* now; QDate day; } cases[] = {
-            {"2026-11-01T12:00:00-08:00", QDate(2026, 11, 1)},
-            {"2027-03-14T12:00:00-07:00", QDate(2027, 3, 14)},
+        // Fall back (2026-11-01) and spring forward (2027-03-14), Seattle. Start is dawn - 4 h floored:
+        // after the fall back on 11-01, before the spring forward on 03-14.
+        const struct { const char* now; QDate day; const char *dawn, *dusk, *start, *end; } cases[] = {
+            {"2026-11-01T12:00:00-08:00", QDate(2026, 11, 1), "6:21 AM", "5:23 PM", "2:15 AM", "9:30 PM"},
+            {"2027-03-14T12:00:00-07:00", QDate(2027, 3, 14), "6:53 AM", "7:43 PM", "1:45 AM", "11:45 PM"},
         };
         for (const auto& c : cases) {
             const DayWindow w = dayWindow(D(c.now), kSeattle);
@@ -95,16 +96,30 @@ private slots:
             QCOMPARE(w.dusk.toLocalTime().date(), c.day);
             QCOMPARE(w.start.toLocalTime().date(), c.day);
             QVERIFY(ms(w.end) > ms(w.start));
-            QVERIFY(w.dawn.toLocalTime().time().hour() >= 5 && w.dawn.toLocalTime().time().hour() <= 7);
-            QVERIFY(w.dusk.toLocalTime().time().hour() >= 17 && w.dusk.toLocalTime().time().hour() <= 19);
-            // Labels are local: start is dawn - 4 h floored, so its local hour is 1 to 3.
-            QVERIFY(w.start.toLocalTime().time().hour() >= 1 && w.start.toLocalTime().time().hour() <= 3);
-            QCOMPARE(w.end.toLocalTime().time().minute() % 15, 0);
+            QCOMPARE(hm(w.dawn), QLatin1String(c.dawn));
+            QCOMPARE(hm(w.dusk), QLatin1String(c.dusk));
+            QCOMPARE(hm(w.start), QLatin1String(c.start));
+            QCOMPARE(hm(w.end), QLatin1String(c.end));
             // Tomorrow's window from the evening after the end is on the next local date.
             const DayWindow next = dayWindow(w.end, kSeattle);
             QVERIFY(next.tomorrow);
             QCOMPARE(next.start.toLocalTime().date(), c.day.addDays(1));
             QVERIFY(ms(next.end) > ms(next.start));
+        }
+    }
+    // Where the sun never reaches civil twilight (polar night, midnight sun), dawn and dusk fall back
+    // to local 6:00 AM and 6:00 PM.
+    void polarFallback()
+    {
+        const LatLon svalbard{78.2, 15.6};
+        for (const char* now : {"2026-12-21T12:00:00-08:00", "2026-06-21T12:00:00-07:00"}) {
+            const DayWindow w = dayWindow(D(now), svalbard);
+            QVERIFY(!w.tomorrow);
+            QCOMPARE(w.dawn.toLocalTime().date(), D(now).toLocalTime().date());
+            QCOMPARE(hm(w.dawn), QStringLiteral("6:00 AM"));
+            QCOMPARE(hm(w.dusk), QStringLiteral("6:00 PM"));
+            QCOMPARE(hm(w.start), QStringLiteral("2:00 AM"));
+            QCOMPARE(hm(w.end), QStringLiteral("10:00 PM"));
         }
     }
 };

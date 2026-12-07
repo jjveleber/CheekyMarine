@@ -1488,6 +1488,33 @@ TestCase {
         compare(fixture.settings.callBaseUrl, "http://10.0.0.5")
         verify(!err.visible)
     }
+    // A URL typed key by key: letters on the letter page, ":" "/" "." on the ?123 page (#160).
+    function test_callBaseUrlTypedOnTheKeyboard() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1024, height: 600, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        tap(H.byName(page, "row-callBaseUrl"))
+        const kb = H.byName(page, "keyboard")
+        verify(kb.visible, "the keyboard")
+        waitForRendering(kb)
+        while (kb.text.length > 0) mouseClick(H.byName(kb, "key-backspace"))
+        compare(kb.shift, false, "opened with text: no shift")
+        const url = "https://example.com/a"
+        for (const ch of url) {
+            const letter = ch >= "a" && ch <= "z"
+            if (letter === kb.symbols) {
+                mouseClick(H.byName(kb, "key-symbols"))
+                waitForRendering(kb) // the swapped row is laid out on the next frame
+            }
+            mouseClick(H.byName(kb, "key-" + (letter ? ch.toUpperCase() : ch)))
+        }
+        compare(kb.text, url)
+        mouseClick(H.byName(kb, "key-done"))
+        verify(!kb.visible)
+        compare(fixture.settings.callBaseUrl, url)
+        verify(!H.byName(page, "callBaseUrlError").visible)
+    }
     function test_callBaseUrlLongShownInFull() {
         resetCallStubs()
         const page = createTemporaryObject(settingsComp, testCase,

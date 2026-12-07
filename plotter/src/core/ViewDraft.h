@@ -105,9 +105,9 @@ public:
     Q_INVOKABLE QVariantMap toJson() const;
     // Unknown slot id or field: logged and ignored. sizeMm is rounded to 0.1 and floored at kMinSizeMm.
     Q_INVOKABLE void setSlot(const QString& slotId, bool on, const QString& field, double sizeMm);
-    // Index outside the layout's cells or unknown field: logged and ignored.
     // Unknown key or value: logged and ignored.
     Q_INVOKABLE void setCall(const QString& key, const QVariant& value);
+    // Index outside the layout's cells or unknown field: logged and ignored.
     // Cells never take Area, Call or Bottom speed: logged and ignored.
     Q_INVOKABLE void setCellField(int index, const QString& field);
     // Slot rows of the call fields read from `call`; see DraftSlotsModel::setFishingCall.

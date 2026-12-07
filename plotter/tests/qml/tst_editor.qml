@@ -291,10 +291,12 @@ TestCase {
         // The hold under test: 400 ms, then 2 mm per second of real time from where it was; every
         // value it shows on the way is on the 0.5 mm grid and never falls. The rate is checked
         // against the measured time (the event loop can stall, and the repeat follows the clock).
+        // The hold lasts until the repeat has run 1 s by its own start time, not a fixed 1.4 s from
+        // the press: a stall can pass 1.4 s before the 400 ms timer gets an event loop to fire in.
         const pressedAt = Date.now()
         mousePress(plus)
         const seen = []
-        while (Date.now() - pressedAt < 1400) {
+        while ((!plus.repeating || Date.now() - plus.since < 1000) && Date.now() - pressedAt < 10000) {
             wait(40)
             seen.push(sheet.sizeMm)
         }
@@ -305,6 +307,8 @@ TestCase {
         for (let i = 1; i < seen.length; ++i) verify(seen[i] >= seen[i - 1], "never falls: " + seen)
         compare(plus.base, 25.5, "the repeat starts from the size shown")
         verify(plus.since - pressedAt >= 400 - 5, "the repeat waits 400 ms: " + (plus.since - pressedAt))
+        // The hold above waits up to 10 s, so the timing check cannot catch a longer delay: pin it here.
+        compare(plus.repeatDelayMs, 400, "the repeat delay")
         const heldS = (releasedAt - plus.since) / 1000
         const grown = draftSlot("TR").sizeMm
         const want = plus.base + 2 * heldS
@@ -877,8 +881,45 @@ TestCase {
         verify(keys.length >= 40, "keys: " + keys.length)
         H.checkBigButtons(testCase, Units, kb)
         for (const k of keys) verify(inside(H.box(k, kb), room), k.objectName + " inside width - rightInset")
-        for (const n of ["key-1", "key-0", "key-Q", "key-P", "key-A", "key-L", "key-Z", "key-M", "key-shift", "key-backspace", "key-space", "key-cancel", "key-done"])
+        for (const n of ["key-1", "key-0", "key-Q", "key-P", "key-A", "key-L", "key-Z", "key-M", "key-shift", "key-backspace", "key-space", "key-cancel", "key-done", "key-symbols"])
             find(kb, n)
+    }
+
+    // The ?123 page (#160): symbols for URLs and names, digits still on top, ABC back to letters.
+    function test_keyboardSymbolsPage_data() { return H.sizes() }
+    function test_keyboardSymbolsPage(data) {
+        Units.windowWidth = data.w
+        Units.windowHeight = data.h
+        Units.diagonalIn = data.diagIn
+        const kb = makeKeyboard(data.w, data.h)
+        kb.open("Base URL", "x", 20)
+        waitForRendering(kb)
+        compare(kb.symbols, false, "opens on the letters")
+        const toggle = find(kb, "key-symbols")
+        compare(toggle.text, "?123")
+        tap(kb, "key-symbols")
+        compare(kb.symbols, true)
+        compare(toggle.text, "ABC")
+        waitForRendering(kb)
+        verify(!find(kb, "key-shift").visible, "no Shift on the symbols page")
+        for (const ch of [":", "/", ".", "-", "_", "@", "?", "0", "9"]) tap(kb, "key-" + ch)
+        compare(kb.text, "x:/.-_@?09")
+        compare(kb.symbols, true, "stays on symbols after a symbol")
+
+        const room = { x: 0, y: 0, w: kb.width - kb.rightInset, h: kb.height }
+        const keys = H.findAll(kb, it => it.isBigButton === true && it.visible)
+        verify(keys.length >= 40, "keys: " + keys.length)
+        H.checkBigButtons(testCase, Units, kb)
+        for (const k of keys) verify(inside(H.box(k, kb), room), k.objectName + " inside width - rightInset")
+
+        tap(kb, "key-symbols")
+        compare(kb.symbols, false)
+        waitForRendering(kb)
+        tap(kb, "key-A")
+        compare(kb.text, "x:/.-_@?09a")
+        kb.symbols = true
+        kb.open("Name", "", 6)
+        compare(kb.symbols, false, "open() starts on the letters")
     }
 
     // Scrolls every Flickable above `it` so it is on screen, then clicks it.
@@ -974,7 +1015,11 @@ TestCase {
         ["call-on", ["On", "Off"]], ["call-areas", ["Show", "Hide"]], ["call-fill", ["Light", "Medium", "Strong"]],
         ["call-night", ["Real colors dimmed", "Red strength", "Hide"]], ["call-bar", ["Bottom", "Top"]],
         ["call-barMode", ["When tapped", "Always"]], ["call-barCounts", ["On", "Off"]],
-        ["call-chip", ["Always", "Only when stale"]]]
+        ["call-chip", ["After a touch", "Only when stale"]]]
+    // The shipped Fishing view's call values, as the rows show them (the On row aside).
+    readonly property var shippedFishCall: ({
+        "call-areas": "Show", "call-fill": "Medium", "call-night": "Real colors dimmed", "call-bar": "Bottom",
+        "call-barMode": "When tapped", "call-barCounts": "On", "call-chip": "After a touch" })
     function callButtons(row) {
         return H.findAll(row, it => it.isBigButton === true).sort((a, b) => a.x - b.x)
     }
@@ -993,6 +1038,9 @@ TestCase {
             const row = find(sheet, r[0])
             verify(row.visible, r[0] + " visible")
             compare(callButtons(row).map(b => b.text), r[1], r[0] + " buttons")
+            for (const b of callButtons(row))
+                verify(b.width >= Units.mm(12) - 0.5 && b.height >= Units.mm(12) - 0.5,
+                       r[0] + " " + b.text + " is " + b.width + "x" + b.height)
             const y = H.box(row, sheet).y
             verify(y > lastY, r[0] + " in order")
             lastY = y
@@ -1011,7 +1059,7 @@ TestCase {
         tapShown(callButtons(find(sheet, "call-on"))[0])
         compare(fixture.draft.call.on, true)
     }
-    function test_callOffGreys() {
+    function test_callOffGrays() {
         const sheet = openSetup(makeMain(1280, 800), "shipped-fish")
         fixture.draft.setCall("on", false)
         verify(find(sheet, "call-on").enabled, "On row stays usable")
@@ -1020,7 +1068,7 @@ TestCase {
             verify(!row.enabled, r[0] + " disabled")
             const hl = callButtons(row).filter(b => b.highlighted)
             compare(hl.length, 1, r[0] + " keeps its highlighted value")
-            compare(hl[0].text, r[1][r[1].indexOf(hl[0].text)])
+            compare(hl[0].text, shippedFishCall[r[0]], r[0] + " shows the shipped value")
         }
         compare(callButtons(find(sheet, "call-bar")).filter(b => b.highlighted)[0].text, "Bottom")
     }

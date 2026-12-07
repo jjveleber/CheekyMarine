@@ -101,6 +101,7 @@ public:
         images << id;
         imageData[id] = image;
     }
+    using ChartMap::addLayer; // the one-argument form stays visible here
     void addLayer(const QJsonObject& layer, const QString& beforeId) override {
         const QString id = layer["id"].toString();
         calls << "layer:" + id;
@@ -2359,6 +2360,31 @@ private slots:
         for (const QString& id : callLayerIds()) QCOMPARE(r.map.layerBefore.value(id), QStringLiteral("seabed-cmecs"));
     }
 
+    // A style without seabed-cmecs: the call layers go on top of the style, just below the runtime
+    // overlays (before cm-tracks-line).
+    void callLayersFallbackAnchor() {
+        Rig r;
+        QVERIFY(r.settings);
+        QFile f(r.chartsDir() + "/styles/nav-day.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QJsonObject style = QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        QJsonArray kept;
+        for (const QJsonValue& l : style["layers"].toArray())
+            if (l["id"].toString() != "seabed-cmecs") kept.append(l);
+        QCOMPARE(kept.size(), style["layers"].toArray().size() - 1);
+        style["layers"] = kept;
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(f.write(QJsonDocument(style).toJson()) > 0);
+        f.close();
+        r.make();
+        r.ctrl->setCallAreas(callAreas());
+        r.map.loaded();
+        for (const QString& id : callLayerIds()) QCOMPARE(r.map.layerBefore.value(id), QStringLiteral("cm-tracks-line"));
+        const auto tracks = r.map.layerIds.indexOf("cm-tracks-line");
+        QCOMPARE(r.map.layerIds.mid(tracks - 3, 3), callLayerIds());
+    }
+
     // A step change re-sets only the fill and line colors with the new step; the source is not rebuilt.
     void callStepChangesPaintOnly() {
         Rig r;
@@ -2370,7 +2396,7 @@ private slots:
         r.ctrl->setCallStep(5);
         QCOMPARE(r.map.calls, (QStringList{"paint:cm-call-fill:fill-color", "paint:cm-call-line:line-color"}));
         // no raw strings here: moc misreads a "#" inside one
-        // A step past the end of a feature's scores is grey, not an expression error (black fill).
+        // A step past the end of a feature's scores is gray, not an expression error (black fill).
         const QJsonValue want = json("[\"case\", [\">=\", 5, [\"length\", [\"get\", \"s\"]]], \"#9aa3ab\","
                                      "[\"<\", [\"at\", 5, [\"get\", \"s\"]], 0], \"#9aa3ab\","
                                      "[\"interpolate\", [\"linear\"], [\"at\", 5, [\"get\", \"s\"]], 0, \"#5b6b7b\", 0.1, \"#f08c3c\","
@@ -2381,6 +2407,10 @@ private slots:
         QCOMPARE(r.map.layers.value("cm-call-fill")["paint"].toObject()["fill-color"], QJsonValue("#9aa3ab"));
         QCOMPARE(r.map.layers.value("cm-call-line")["paint"].toObject()["line-color"], QJsonValue("#9aa3ab"));
         QCOMPARE(r.map.count("geojson:" + QString(OverlayIds::kCallSource)), 0);
+        // The same step again (a minute tick, a vessel update) re-sets nothing.
+        r.map.calls.clear();
+        r.ctrl->setCallStep(-1);
+        QCOMPARE(r.map.calls, QStringList());
     }
 
     // Opacity by fill, and the three night settings.
@@ -2411,7 +2441,7 @@ private slots:
         QCOMPARE(paint("cm-call-sel", "line-color").toString(), QStringLiteral("#e0e0e0"));
         r.ctrl->setPalette("night");
         r.map.loaded();
-        // dim: real colors at 0.45 x the day opacity, outlines at half opacity, night grey
+        // dim: real colors at 0.45 x the day opacity, outlines at half opacity, night gray
         QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.45 * 0.35);
         QCOMPARE(paint("cm-call-line", "line-opacity").toDouble(), 0.5);
         QCOMPARE(paint("cm-call-sel", "line-color").toString(), QStringLiteral("#c00000"));

@@ -1,12 +1,16 @@
 #pragma once
+#include "core/CallData.h"
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
 #include <functional>
+#include <memory>
+#include <optional>
 
 class CallStore;
 class QNetworkAccessManager;
@@ -25,7 +29,7 @@ public:
     virtual void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) = 0;
 };
 
-// Qt does not set Accept-Encoding off, so it adds gzip and inflates the body itself.
+// The request sets no Accept-Encoding, so Qt asks for gzip and inflates the body itself.
 class QtHttpGetter : public HttpGetter {
 public:
     QtHttpGetter();
@@ -33,10 +37,11 @@ public:
     void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) override;
 
 private:
-    QNetworkAccessManager* m_nam;
+    std::unique_ptr<QNetworkAccessManager> m_nam;
 };
 
-// Keeps the CallStore current from wa-creel (spec 6.2): state first, areas when missing, unknown ids or a day old.
+// Keeps the CallStore current from wa-creel (spec 6.2): the state first, then the areas when they are
+// missing, a day old or lack an id the state names. A new state is saved once its areas step is done.
 class CallFetcher : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString lastResult READ lastResult NOTIFY lastResultChanged)
@@ -64,6 +69,9 @@ private:
     void fetchAreas();
     void onAreas(const HttpGetter::Reply& r);
     bool areasNeeded() const;
+    bool unknownIds(const QSet<QString>& areaIds) const; // the new (else the stored) state names an id not in areaIds
+    bool keepPending(); // save the new state, if any; false when it could not be saved
+    void areasFailed(const QString& result);
     void finish(const QString& result);
 
     HttpGetter& m_http;
@@ -76,4 +84,11 @@ private:
     bool m_running = false;
     bool m_changed = false;
     QString m_stateResult; // result line for the state step, kept while areas run
+    struct Pending {
+        QByteArray body;
+        QString etag;
+        CallState state; // parsed once, handed to the store and from it to FishingCall
+        QSet<QString> ids;
+    };
+    std::optional<Pending> m_pending; // a new state, held until its areas step settles
 };
