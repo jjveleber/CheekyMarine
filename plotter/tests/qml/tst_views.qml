@@ -1685,6 +1685,18 @@ TestCase {
         compare(item(main, "areaPageLabel").text, "1 of " + pages)
     }
 
+    // Issue #155: Areas: Hide closes an open sheet, as the areas leave the chart.
+    function test_hideAreasClosesSheet() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        fixture.draft.setCall("areas", "hide")
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+    }
+
     // Spec 6.6: turning the call Off closes a tap-mode bar, so the fields go back to now.
     function test_callOffClosesBar() {
         const main = fishMain(1024, 600)

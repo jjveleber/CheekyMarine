@@ -52,6 +52,9 @@ Item {
     // Area taps on the chart: the call on and its areas shown (not hidden by "Areas at night: Hide").
     readonly property bool areasTappable: callOn && draft.call.areas !== "hide"
                                           && !(Theme.palette === "night" && draft.call.night === "hide")
+    // Areas leaving the chart (Areas: Hide, or hidden at night) close an open sheet; the Area slot
+    // can still open one after.
+    onAreasTappableChanged: if (!areasTappable) closeArea()
     property string sheetArea: ""      // the area whose sheet is open, "" = none
     function openArea(id) {
         if (!callOn || id === "") return
