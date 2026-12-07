@@ -575,3 +575,4 @@ class PhotoFiles { public: explicit PhotoFiles(QString dir);
   - a Clear on the phone
   - sign out and sign back in.
 - [ ] **Step 4: Commit the staging values.** Push the branch and open the plotter PR. Its body lists what is still owed on CapnButts (spec 7) and the prod console steps.
+- [ ] **Step 5: Prod values wait.** The `wa-creel` entry in `AccountTargets.h` stays empty, so sign-in shows "Account sign-in is not set up in this build." It is filled in a follow-up commit before any plotter release, after the owner does the prod console steps and the wa-creel PR is merged and deployed.
