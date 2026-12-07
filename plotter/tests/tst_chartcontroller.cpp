@@ -2586,6 +2586,9 @@ private slots:
             return r.map.layers.value("cm-catch-icon")["layout"].toObject()["visibility"].toString();
         };
         const QPointF p = r.map.toScreen(47.98, -122.23);
+        // Before the first call style: no pins and no pin hits.
+        QCOMPARE(vis(), QStringLiteral("none"));
+        QCOMPARE(r.ctrl->catchAt(p, 8), QString());
         r.ctrl->setCallStyle({{"on", true}});
         QCOMPARE(vis(), QStringLiteral("visible"));
         QCOMPARE(r.ctrl->catchAt(p, 8), QStringLiteral("a"));
