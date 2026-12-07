@@ -1793,6 +1793,22 @@ TestCase {
             const c = H.box(clock, page), a = H.box(item(main, "cornerArea"), page)
             verify(c.y >= a.y - 0.5 && c.y + c.h <= a.y + a.h + 0.5, tag + "inside the corner area")
         }
+        // A tall bottom slot (a large two-line position) does not lift it out of the corner area or
+        // onto the top corner, the chip or the zoom buttons.
+        fixture.draft.setSlot("BL", true, "pos", 25)
+        fixture.draft.setSlot("TL", true, "depth", 25)
+        chartStub.follow = true
+        waitForRendering(page)
+        const tall = item(main, "slot-BL")
+        tall.height = item(main, "cornerArea").height * 0.95 // taller than any clamp gives, the worst case
+        waitForRendering(page)
+        const clock = item(main, "callClockButton")
+        verify(clock.visible)
+        const c = H.box(clock, page), a = H.box(item(main, "cornerArea"), page)
+        verify(c.y >= a.y - 0.5 && c.y + c.h <= a.y + a.h + 0.5, "tall slot: inside the corner area: " + JSON.stringify(c))
+        for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
+            verify(!H.overlaps(clock, item(main, n), page), "tall slot: clear of " + n + ": " + JSON.stringify(c)
+                   + " vs " + JSON.stringify(H.box(item(main, n), page)))
     }
 
     // Issue #154: "Tomorrow" sits in the label row, clear of the shading, the bars and the other labels.
@@ -1819,10 +1835,10 @@ TestCase {
         }
     }
 
-    // Issue #154: the chip fits with a "tomorrow" end, clear of the zoom buttons.
+    // Issue #154: the chip fits with day words on both times, clear of the zoom buttons.
     function test_chipTomorrowFits_data() { return H.sizes().slice(0, 2) }
     function test_chipTomorrowFits(data) {
-        callStub.chip = "Call from 12:59 PM, good to tomorrow 12:59 PM"
+        callStub.chip = "Call from yesterday 12:59 PM, good to tomorrow 12:59 PM"
         const main = fishMain(data.w, data.h)
         const page = item(main, "chartPage")
         const chip = item(main, "callChip")

@@ -222,15 +222,20 @@ QString FishingCall::chip() const
         return m_checkOffline ? QStringLiteral("No fishing call yet: connect to a network")
                               : QStringLiteral("No fishing call yet: download failed");
     if (step() < 0) return QStringLiteral("No call for this time");
-    const QString from = QStringLiteral("Call from ") + clock12(m_state->generatedAt);
+    // A time's day when it is not today: "yesterday", "tomorrow", else the short weekday ("Wed").
+    const QDate today = m_now().toLocalTime().date();
+    const auto dayTime = [&today](const QDateTime& t) {
+        const QDateTime local = t.toLocalTime();
+        const qint64 days = today.daysTo(local.date());
+        const QString day = days == 0 ? QString()
+                          : days == -1 ? QStringLiteral("yesterday ")
+                          : days == 1 ? QStringLiteral("tomorrow ")
+                                      : QLocale::c().toString(local, QStringLiteral("ddd "));
+        return day + clock12(local);
+    };
+    const QString from = QStringLiteral("Call from ") + dayTime(m_state->generatedAt);
     if (chipAlert()) return from + QStringLiteral(" is old");
-    // The end's day when it is not today: "tomorrow", else the short weekday ("Wed").
-    const QDateTime end = m_state->times.last().toLocalTime();
-    const qint64 days = m_now().toLocalTime().date().daysTo(end.date());
-    const QString day = days == 0 ? QString()
-                      : days == 1 ? QStringLiteral("tomorrow ")
-                                  : QLocale::c().toString(end, QStringLiteral("ddd "));
-    return from + QStringLiteral(", good to ") + day + clock12(end);
+    return from + QStringLiteral(", good to ") + dayTime(m_state->times.last());
 }
 
 bool FishingCall::chipAlert() const

@@ -384,7 +384,8 @@ Item {
         restoreMode: Binding.RestoreNone
     }
     // Tap mode: opens the bar. Round, on the chart side of the bar's edge, clear of Recenter and the
-    // chips; above a bottom corner slot that reaches under it.
+    // chips; above a bottom corner slot that reaches under it, but never above the top corners or the
+    // chips (a slot too tall to clear is covered instead).
     BigButton {
         id: callClockButton
         objectName: "callClockButton"
@@ -392,9 +393,11 @@ Item {
         x: !page.callBarTop && recenterButton.visible ? recenterButton.x - page.margin - width
                                                       : shownCornerArea.x + (shownCornerArea.width - width) / 2
         readonly property real areaBottom: cornerArea.y + cornerArea.height
+        readonly property real topFloor: Math.max(cornerArea.y, page.tlBottom + page.margin, page.trBottom + page.margin,
+                                                  chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : 0)
         y: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
-                           : Math.min(areaBottom, x < page.blRight + page.margin ? page.blTop - page.margin : areaBottom,
-                                      x + width > page.brLeft - page.margin ? page.brTop - page.margin : areaBottom) - height
+                           : Math.max(topFloor, Math.min(areaBottom, x < page.blRight + page.margin ? page.blTop - page.margin : areaBottom,
+                                                         x + width > page.brLeft - page.margin ? page.brTop - page.margin : areaBottom) - height)
         contentItem: Item {
             Icon { anchors.centerIn: parent; width: Units.mm(7); height: width; name: "clock" }
         }

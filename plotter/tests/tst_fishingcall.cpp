@@ -174,6 +174,20 @@ private slots:
         QVERIFY(later.call->step() >= 0);
         QCOMPARE(later.call->chip(), QStringLiteral("Call from 3:39 PM, good to Wed 9:00 AM"));
     }
+    // "Call from" says its day the same way: "yesterday" the day before, else the weekday.
+    void chipFromDay()
+    {
+        QJsonObject o = stateObject();
+        o.insert(QStringLiteral("generated_at"), QStringLiteral("2026-10-25T21:00:00-07:00"));
+        Rig lastNight(toJson(o));
+        lastNight.now = pdt(10, 26, 1, 0);
+        lastNight.call->reload();
+        QCOMPARE(lastNight.call->chip(), QStringLiteral("Call from yesterday 9:00 PM, good to 9:00 PM"));
+
+        o.insert(QStringLiteral("generated_at"), QStringLiteral("2026-10-23T15:39:00-07:00")); // a Friday
+        Rig older(toJson(o));
+        QCOMPARE(older.call->chip(), QStringLiteral("Call from Fri 3:39 PM is old"));
+    }
     void missing()
     {
         Rig r{QByteArray(), QByteArray()};
