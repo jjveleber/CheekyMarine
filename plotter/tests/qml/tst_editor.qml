@@ -291,10 +291,12 @@ TestCase {
         // The hold under test: 400 ms, then 2 mm per second of real time from where it was; every
         // value it shows on the way is on the 0.5 mm grid and never falls. The rate is checked
         // against the measured time (the event loop can stall, and the repeat follows the clock).
+        // The hold lasts until the repeat has run 1 s by its own start time, not a fixed 1.4 s from
+        // the press: a stall can pass 1.4 s before the 400 ms timer gets an event loop to fire in.
         const pressedAt = Date.now()
         mousePress(plus)
         const seen = []
-        while (Date.now() - pressedAt < 1400) {
+        while ((!plus.repeating || Date.now() - plus.since < 1000) && Date.now() - pressedAt < 10000) {
             wait(40)
             seen.push(sheet.sizeMm)
         }
