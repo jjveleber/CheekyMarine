@@ -2094,6 +2094,65 @@ private slots:
         QCOMPARE(r.map.cameras.size(), cameras + 1);
     }
 
+    // #165: GPS jitter under half a screen pixel (at the current zoom and latitude) moves neither the
+    // boat nor the map; drift is measured from the position last drawn, so it moves them once it adds up.
+    void subPixelMoveWritesNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        const double px = metresPerPixel(47.98, r.map.zoom());
+        const auto ownWrites = [&] { return r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource); };
+        const auto moveTo = [&](double pixelsNorth) {
+            const LatLon p = destination({47.98, -122.23}, 0, pixelsNorth * px);
+            VesselState v = boat();
+            v.lat = p.lat;
+            v.lon = p.lon;
+            r.vessel.setState(v);
+            return p;
+        };
+        r.map.calls.clear();
+        const auto cameras = r.map.cameras.size();
+        moveTo(0.2);
+        moveTo(0.4);
+        QCOMPARE(ownWrites(), 0);
+        QCOMPARE(r.map.cameras.size(), cameras);
+        const LatLon p = moveTo(0.6); // 0.6 px from the boat drawn at 0
+        QCOMPARE(ownWrites(), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+        QCOMPARE(r.map.cameras.last().lat, p.lat);
+        const QJsonArray at = r.map.sources.value(OverlayIds::kOwnSource)["features"][0]["geometry"]["coordinates"].toArray();
+        QCOMPARE(at[1].toDouble(), p.lat);
+        moveTo(0.9); // 0.3 px from the boat drawn at 0.6
+        QCOMPARE(ownWrites(), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+    }
+
+    // The dead-band is measured at the current zoom: an offset under half a pixel at zoom 13 is
+    // 0.8 px at zoom 14, so a zoom in draws the boat and centers the map where it really is.
+    void subPixelDeadBandFollowsZoom() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        QCOMPARE(r.map.zoom(), 13.0);
+        const LatLon p = destination({47.98, -122.23}, 0, 0.4 * metresPerPixel(47.98, 13));
+        VesselState v = boat();
+        v.lat = p.lat;
+        v.lon = p.lon;
+        r.map.calls.clear();
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 0);
+        r.ctrl->zoomIn();
+        QCOMPARE(r.map.cameras.last().zoom, 14.0);
+        QCOMPARE(r.map.cameras.last().lat, p.lat);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+    }
+
     // Recenter, a style reload and the end of a gesture apply the camera even if it did not change.
     void cameraReappliedWhenAsked() {
         Rig r;

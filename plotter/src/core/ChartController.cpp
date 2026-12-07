@@ -535,7 +535,7 @@ void ChartController::onStyleLoaded() {
     pushGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
     pushGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
     pushGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
-    pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(m_vessel.state(), ownShipOptions()));
+    pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(shownState(), ownShipOptions()));
     for (const QJsonObject& layer : runtimeLayers(overlayColours(m_palette),
                                                          trackColour(QColor(m_settings.trackColor()), m_palette),
                                                          m_settings.trackLineType())) m_map.addLayer(layer);
@@ -572,6 +572,7 @@ void ChartController::onVessel() {
         m_noPosition = noPos;
         emit noPositionChanged();
     }
+    updateShownPosition();
     pushOwnShip();
     refreshSelection(); // range and bearing are from the own ship
     applyCamera();
@@ -582,7 +583,35 @@ OwnShipOptions ChartController::ownShipOptions() const {
 }
 
 void ChartController::pushOwnShip() {
-    if (m_ready) pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(m_vessel.state(), ownShipOptions()));
+    if (m_ready) pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(shownState(), ownShipOptions()));
+}
+
+// Half-pixel dead-band: the drawn position follows the vessel only once it is 0.5 screen pixel or more
+// away at the current zoom, so GPS jitter at anchor redraws nothing. True if the drawn position changed.
+bool ChartController::updateShownPosition() {
+    const VesselState& s = m_vessel.state();
+    if (!s.lat || !s.lon) {
+        const bool had = m_shownPos.has_value();
+        m_shownPos.reset();
+        return had;
+    }
+    const LatLon pos{*s.lat, *s.lon};
+    if (m_shownPos) {
+        const double zoom = std::clamp(m_map.zoom(), m_minZoom, m_maxZoom);
+        if (distanceM(*m_shownPos, pos) < 0.5 * metresPerPixel(pos.lat, zoom)) return false;
+    }
+    m_shownPos = pos;
+    return true;
+}
+
+// The vessel state with the drawn position (updateShownPosition).
+VesselState ChartController::shownState() const {
+    VesselState s = m_vessel.state();
+    if (m_shownPos) {
+        s.lat = m_shownPos->lat;
+        s.lon = m_shownPos->lon;
+    }
+    return s;
 }
 
 void ChartController::pushGeoJson(const QString& source, const QJsonObject& featureCollection) {
@@ -677,7 +706,8 @@ void ChartController::refreshSelection() {
 }
 
 void ChartController::applyCamera() {
-    const VesselState& s = m_vessel.state();
+    if (updateShownPosition()) pushOwnShip(); // the dead-band is measured at the current zoom
+    const VesselState s = shownState();
     if (!m_follow) return;
     if (!s.lat || !s.lon) {
         if (m_startPosition) setCamera(m_startPosition->lat, m_startPosition->lon, std::clamp(m_map.zoom(), m_minZoom, m_maxZoom), 0);

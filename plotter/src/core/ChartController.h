@@ -3,6 +3,7 @@
 #include "core/Geo.h"
 #include "core/NoticeAreas.h"
 #include "core/PackCatalog.h"
+#include "core/VesselState.h"
 #include <QHash>
 #include <QImage>
 #include <QJsonObject>
@@ -163,6 +164,8 @@ private:
     void refreshSelection();
     void applyCamera();
     void setCamera(double lat, double lon, double zoom, double bearingDeg);
+    bool updateShownPosition();
+    VesselState shownState() const;
     void pushGeoJson(const QString& source, const QJsonObject& featureCollection);
     QList<QJsonObject> callLayers() const;
     void addCallLayers();
@@ -205,6 +208,7 @@ private:
     QHash<QString, QJsonObject> m_pushed;
     std::optional<std::array<double, 4>> m_camera;
     std::optional<double> m_shownBearing; // head-up and course-up: the bearing on screen (1 degree dead-band)
+    std::optional<LatLon> m_shownPos;     // the own-ship position drawn (half-pixel dead-band)
     QList<QList<LatLon>> m_tracks;
     QList<LatLon> m_activeTrack;
     QList<LatLon> m_seedTrack;
