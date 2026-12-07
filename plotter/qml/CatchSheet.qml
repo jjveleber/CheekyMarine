@@ -17,6 +17,10 @@ Rectangle {
     property int page: 0
     readonly property int pageCount: pageStarts.length
     property bool confirming: false // "Delete this catch?" shows
+    // While set, each paginate shows the page the confirm row is on (its Flow settles its height
+    // after the first one); a step by hand or the end of the question ends it.
+    property bool seekConfirm: false
+    onConfirmingChanged: if (!confirming) seekConfirm = false
     signal closed()
 
     // Re-read when the catch, the log or any catch changes; a catch that is gone closes the sheet.
@@ -55,6 +59,12 @@ Rectangle {
             if (c.y > start && c.y + c.height - start > body.height + 0.5) starts.push(c.y)
         }
         if (starts.join() !== pageStarts.join()) pageStarts = starts
+        // Delete's confirm row can wrap onto the next page: show its page at once.
+        if (seekConfirm && confirmRow.visible) {
+            let k = 0
+            for (let i = 0; i < starts.length; ++i) if (starts[i] <= confirmRow.y + 0.5) k = i
+            page = k
+        }
     }
     onPageCountChanged: if (page >= pageCount) page = pageCount - 1
 
@@ -171,10 +181,14 @@ Rectangle {
                     objectName: "catchDelete"
                     visible: !sheet.confirming
                     text: "Delete"
-                    onClicked: sheet.confirming = true
+                    onClicked: {
+                        sheet.confirming = true
+                        sheet.seekConfirm = true
+                    }
                 }
                 // In Delete's place while it asks.
                 Flow {
+                    id: confirmRow
                     width: column.width
                     visible: sheet.confirming
                     spacing: Units.mm(1.5)
@@ -216,7 +230,10 @@ Rectangle {
                 objectName: "catchPrev"
                 text: "<"
                 enabled: sheet.page > 0
-                onClicked: sheet.page = Math.max(0, sheet.page - 1)
+                onClicked: {
+                    sheet.seekConfirm = false
+                    sheet.page = Math.max(0, sheet.page - 1)
+                }
             }
             Label {
                 objectName: "catchPageLabel"
@@ -229,7 +246,10 @@ Rectangle {
                 objectName: "catchNext"
                 text: ">"
                 enabled: sheet.page < sheet.pageCount - 1
-                onClicked: sheet.page = Math.min(sheet.pageCount - 1, sheet.page + 1)
+                onClicked: {
+                    sheet.seekConfirm = false
+                    sheet.page = Math.min(sheet.pageCount - 1, sheet.page + 1)
+                }
             }
         }
         BigButton {

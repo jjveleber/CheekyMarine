@@ -2635,6 +2635,27 @@ TestCase {
         verify(!ais.visible, "an area tap closes the AIS sheet")
     }
 
+    // Delete's confirm row on the next page shows that page at once. A sheet 76 mm wide (narrower
+    // than the 1024x600 one) wraps the confirm row, so it starts a page of its own.
+    function test_deleteConfirmShowsItsPage() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const sheet = logOne(main)
+        sheet.width = Units.mm(76)
+        waitForRendering(sheet)
+        verify(sheet.pageCount > 1, "the case: more than one page")
+        const pages = sheet.pageCount
+        catchTap(main, "catchDelete")
+        waitForRendering(sheet)
+        verify(sheet.pageCount > pages, "the case: the confirm row starts a new page")
+        for (const n of ["catchDeleteQuestion", "catchDeleteYes", "catchDeleteNo"])
+            verify(onShownPage(main, sheet, item(main, n)), n + " shown")
+        mouseClick(item(main, "catchDeleteYes"))
+        compare(catchStub.removed, ["c1"])
+    }
+
     // The sheet a deleted catch would show closes itself.
     function test_catchSheetClosesOnRemoval() {
         const main = fishMain(1024, 600)
