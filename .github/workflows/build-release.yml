@@ -64,7 +64,7 @@ jobs:
         with:
           pattern: n2kd-*
           merge-multiple: true
-      - name: SHA256SUMS over the tarballs
+      - name: SHA256SUMS over the tarball
         run: |
           sha256sum n2kd-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
