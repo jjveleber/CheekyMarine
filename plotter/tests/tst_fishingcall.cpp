@@ -607,6 +607,23 @@ private slots:
             QCOMPARE(r.call->modelStamp(c.lat, c.lon, now).value("modelTime").toString(), times[i].toString());
         }
     }
+    // A time string not in Qt's own form (milliseconds, Z) is kept as the file wrote it.
+    void stampModelTimeVerbatimOtherForms()
+    {
+        QJsonObject o = stateObject();
+        const QJsonArray src = o.value("times").toArray();
+        QJsonArray times;
+        for (int i = 0; i < src.size(); ++i)
+            times.append(QDateTime::fromString(src[i].toString(), Qt::ISODate).toUTC().toString(Qt::ISODateWithMs));
+        QVERIFY(times[0].toString().endsWith(QStringLiteral(".000Z")));
+        o.insert(QStringLiteral("times"), times);
+        Rig r(toJson(o));
+        const LatLon c = r.area(kEast).centroid;
+        for (int i = 0; i < times.size(); ++i) {
+            const QDateTime now = QDateTime::fromString(times[i].toString(), Qt::ISODate).addSecs(14 * 60);
+            QCOMPARE(r.call->modelStamp(c.lat, c.lon, now).value("modelTime").toString(), times[i].toString());
+        }
+    }
     void areaNameKnown()
     {
         Rig r;

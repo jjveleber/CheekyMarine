@@ -381,7 +381,7 @@ QJsonObject FishingCall::modelStamp(double lat, double lon, const QDateTime& now
     return QJsonObject{{QStringLiteral("areaId"), a->id},
                        {QStringLiteral("score"), s->score[k]},
                        {QStringLiteral("state"), s->state[k]},
-                       {QStringLiteral("modelTime"), m_state->times[k].toString(Qt::ISODate)}};
+                       {QStringLiteral("modelTime"), m_state->timeTexts[k]}};
 }
 
 QString FishingCall::areaName(const QString& id) const
