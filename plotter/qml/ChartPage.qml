@@ -65,6 +65,7 @@ Item {
     function openArea(id) {
         if (!callOn || id === "") return
         closeCatch()
+        chart.clearTarget() // one sheet at a time: the AIS sheet closes
         sheetArea = id
         chart.setCallSelected(id)
     }
@@ -80,6 +81,7 @@ Item {
     function openCatch(id) {
         if (!catchesOn || id === "") return
         closeArea()
+        chart.clearTarget()
         sheetCatch = id
     }
     function closeCatch() { sheetCatch = "" }

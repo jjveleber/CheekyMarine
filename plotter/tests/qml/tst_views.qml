@@ -2612,6 +2612,29 @@ TestCase {
         verify(!sheet.visible)
     }
 
+    // An open AIS sheet closes when a catch or area sheet opens (one sheet at a time).
+    function test_catchAndAreaCloseAis() {
+        const main = fishMain(1024, 600)
+        const ais = item(main, "aisSheet")
+        chartStub.aisSelection = { mmsi: 1 }
+        verify(ais.visible)
+        logOne(main)
+        verify(!ais.visible, "the fish button closes the AIS sheet")
+        item(main, "chartPage").closeCatch()
+        chartStub.aisSelection = { mmsi: 1 }
+        catchStub.add("c7")
+        chartStub.catchHit = "c7"
+        tapMap(main)
+        verify(item(main, "catchSheet").visible)
+        verify(!ais.visible, "a pin tap closes the AIS sheet")
+        chartStub.catchHit = ""
+        chartStub.aisSelection = { mmsi: 1 }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(item(main, "areaSheet").visible)
+        verify(!ais.visible, "an area tap closes the AIS sheet")
+    }
+
     // The sheet a deleted catch would show closes itself.
     function test_catchSheetClosesOnRemoval() {
         const main = fishMain(1024, 600)
