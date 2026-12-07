@@ -261,6 +261,9 @@ private slots:
         const QString late = r.log->logCatch();
         r.now = pdt(10, 26, 0, 10);
         QCOMPARE(r.log->info(late).value("title").toString(), QStringLiteral("Catch at Oct 25, 11:58 PM"));
+        // Another year: the year too.
+        r.now = QDateTime(QDate(2027, 1, 2), QTime(9, 0), QTimeZone::fromSecondsAheadOfUtc(-8 * 3600));
+        QCOMPARE(r.log->info(late).value("title").toString(), QStringLiteral("Catch at Oct 25, 2026, 11:58 PM"));
     }
     void infoUnknownArea()
     {

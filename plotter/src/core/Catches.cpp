@@ -206,7 +206,11 @@ QVariantMap CatchLog::info(const QString& id) const
     const Catch& c = m_live[i];
     const QDateTime when = QDateTime::fromString(c.time, Qt::ISODateWithMs);
     const QString logged = clock12(when);
-    const bool today = when.toLocalTime().date() == m_now().toLocalTime().date();
+    const QDate day = when.toLocalTime().date(), nowDay = m_now().toLocalTime().date();
+    const bool today = day == nowDay;
+    // Not today: the date, and the year when it is not this year ("Dec 5, 2025, 2:20 PM").
+    const QString date = QLocale::c().toString(day, day.year() == nowDay.year() ? QStringLiteral("MMM d, ")
+                                                                                : QStringLiteral("MMM d, yyyy, "));
     VesselState s;
     s.lat = c.lat;
     s.lon = c.lon;
@@ -221,7 +225,7 @@ QVariantMap CatchLog::info(const QString& id) const
         {QStringLiteral("id"), c.id},
         {QStringLiteral("title"),
          QStringLiteral("Catch at ")
-             + (today ? logged : QLocale::c().toString(when.toLocalTime(), QStringLiteral("MMM d, ")) + logged)},
+             + (today ? logged : date + logged)},
         {QStringLiteral("logged"), logged},
         {QStringLiteral("position"), formatValue(Field::Position, s, {}).replace(QLatin1Char('\n'), QStringLiteral(", "))},
         {QStringLiteral("area"), area},
