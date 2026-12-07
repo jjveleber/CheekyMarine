@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/assets/CheekyMarine-logo.jpg" alt="CheekyMarine: DIY chartplotter" width="704"></p>
 
-A DIY second helm display for a small boat: an NMEA 2000 daemon, chart packs and a Qt chart plotter on a Raspberry Pi 5. Design: `docs/superpowers/specs/2026-10-28-cheekymarine-design.md`.
+A DIY second helm display for a small boat: an NMEA 2000 daemon, chart packs and a Qt chart plotter on a Dell Latitude 7320 laptop at the helm. Design: `docs/superpowers/specs/2026-10-28-cheekymarine-design.md` (written for the earlier Raspberry Pi plan; the Dell replaced the Pi on 2026-12-06).
 
 `n2kd` is a C++ NMEA 2000 daemon.
 
@@ -104,11 +104,11 @@ Contract:
 1. Bump `VERSION` in the `project(...)` line of the root `CMakeLists.txt` and commit. Nothing else needs editing: the version test reads the expected version from CMake.
 2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The `Release` workflow runs on the tag: it checks the tag, runs the full CI workflow (tests, including the vcan check, and the release build), and attaches `n2kd-X.Y.Z-x86_64.tar.gz`, `n2kd-X.Y.Z-aarch64.tar.gz` and `SHA256SUMS` to a GitHub release. The same release build (`.github/workflows/build-release.yml`) runs in CI on every push and pull request, including a `--version` and replay smoke run of the aarch64 binary under qemu. Each tarball holds one top-level directory `n2kd-X.Y.Z-ARCH/` containing an install tree for prefix `/usr` (`usr/bin/n2kd`, `usr/share/cheekymarine/canboat.json`, `usr/lib/systemd/system/n2kd.service`, `usr/lib/sysusers.d/cheekymarine.conf`) plus `LICENSE`, `canboat-LICENSE`, `nlohmann_json-LICENSE.MIT`, `THIRD_PARTY_NOTICES` and an inner `SHA256SUMS` of those files. `scripts/package-n2kd.sh BUILD_DIR VERSION ARCH` builds it from a build configured with `-DCMAKE_INSTALL_PREFIX=/usr -DN2K_SOURCE_PGNS_FALLBACK=OFF`.
+The `Release` workflow runs on the tag: it checks the tag, runs the full CI workflow (tests, including the vcan check, and the release build), and attaches `n2kd-X.Y.Z-x86_64.tar.gz` and `SHA256SUMS` to a GitHub release. The same release build (`.github/workflows/build-release.yml`) runs in CI on every push and pull request. The tarball holds one top-level directory `n2kd-X.Y.Z-ARCH/` containing an install tree for prefix `/usr` (`usr/bin/n2kd`, `usr/share/cheekymarine/canboat.json`, `usr/lib/systemd/system/n2kd.service`, `usr/lib/sysusers.d/cheekymarine.conf`) plus `LICENSE`, `canboat-LICENSE`, `nlohmann_json-LICENSE.MIT`, `THIRD_PARTY_NOTICES` and an inner `SHA256SUMS` of those files. `scripts/package-n2kd.sh BUILD_DIR VERSION ARCH` builds it from a build configured with `-DCMAKE_INSTALL_PREFIX=/usr -DN2K_SOURCE_PGNS_FALLBACK=OFF`.
 
 The tag must equal the CMake project version (`scripts/check-version-tag.sh vX.Y.Z` checks this locally), otherwise the workflow fails before building.
 
-Platforms: the aarch64 tarball is built on Debian bookworm and needs glibc 2.36 or newer, that is 64-bit Raspberry Pi OS Bookworm or newer; libstdc++ and libgcc are linked into it statically. The x86_64 tarball is dynamically linked and needs glibc 2.38 and libstdc++ with `GLIBCXX_3.4.32` (GCC 13) or newer (Ubuntu 24.04 class).
+Platforms: the x86_64 tarball is dynamically linked and needs glibc 2.38 and libstdc++ with `GLIBCXX_3.4.32` (GCC 13) or newer (Ubuntu 24.04 class).
 
 ## Installing a release
 
@@ -120,11 +120,11 @@ curl -fsSL https://github.com/jjveleber/CheekyMarine/releases/download/cheekymar
 
 What it does, its prompts, upgrades and rollback: see [installer/README.md](installer/README.md).
 
-To install only n2kd by hand (for example on a Raspberry Pi), use the n2kd release tarball. Verify the download against the release's `SHA256SUMS`, then extract only the `usr` tree onto `/` (the licenses and the inner checksums stay out of `/`):
+To install only n2kd by hand, use the n2kd release tarball. Verify the download against the release's `SHA256SUMS`, then extract only the `usr` tree onto `/` (the licenses and the inner checksums stay out of `/`):
 
 ```bash
 sha256sum -c --ignore-missing SHA256SUMS
-sudo tar -C / --strip-components=1 --no-overwrite-dir -xzf n2kd-X.Y.Z-aarch64.tar.gz n2kd-X.Y.Z-aarch64/usr
+sudo tar -C / --strip-components=1 --no-overwrite-dir -xzf n2kd-X.Y.Z-x86_64.tar.gz n2kd-X.Y.Z-x86_64/usr
 sudo systemd-sysusers
 sudo systemctl daemon-reload
 sudo systemctl enable --now n2kd
