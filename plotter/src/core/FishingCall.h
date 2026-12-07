@@ -66,6 +66,12 @@ public:
     // title, subtitle, word, color, bottom, bait, depth, best, distance, strip: [color...], stripIndex.
     // Read again on timeChanged, so the distance can be up to a minute behind a moving boat.
     Q_INVOKABLE QVariantMap sheet(const QString& areaId) const;
+    // Port of wa-creel modelStamp (state-model.js:174): {areaId, score, state, modelTime} for the first area
+    // holding (lat, lon) at step floor15(now); modelTime is that step's time as ISO 8601 with its UTC offset.
+    // Empty when there is no call, no containing area, no series for it, or no step covers now.
+    // Never reads the chosen time.
+    QJsonObject modelStamp(double lat, double lon, const QDateTime& now) const;
+    Q_INVOKABLE QString areaName(const QString& id) const; // "" when the areas file has no such id
     QJsonObject areasGeoJson() const;   // features: geometry, properties {id, s: [score per step, -1 when none]}
     QString fieldValue(Field f) const;  // Area, Call, BottomSpeed
     QString fieldUnit(Field f) const;
