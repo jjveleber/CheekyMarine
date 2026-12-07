@@ -18,6 +18,7 @@ Item {
     readonly property real metresPerUnit: depthUnit === "m" ? 1 : depthUnit === "fm" ? 1.8288 : 0.3048
 
     property string depthError: ""
+    property string callUrlError: ""
 
     function choiceLabel(choices, value) {
         for (const c of choices) if (c.value === value) return c.label
@@ -125,6 +126,7 @@ Item {
         }
     }
     component ChoiceRow: BigButton {
+        property int wrapMode: Text.NoWrap // a long value wraps (up to 3 lines) instead of eliding
         width: column.width
         contentItem: Label {
             text: parent.text
@@ -132,6 +134,8 @@ Item {
             font: parent.font
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
+            wrapMode: parent.wrapMode
+            maximumLineCount: parent.wrapMode === Text.NoWrap ? 1 : 3
         }
     }
 
@@ -318,7 +322,8 @@ Item {
                 BigButton {
                     objectName: "callUpdateNow"
                     width: Units.mm(40)
-                    text: "Update now"
+                    text: page.fetcher && page.fetcher.busy ? "Checking..." : "Update now"
+                    enabled: !(page.fetcher && page.fetcher.busy)
                     onClicked: page.fetcher.updateNow()
                 }
                 Label {
@@ -334,6 +339,7 @@ Item {
                     spacing: Units.mm(2)
                     ChoiceRow {
                         objectName: "row-callBaseUrl"
+                        wrapMode: Text.WrapAnywhere
                         width: column.width - urlDefault.width - parent.spacing
                         text: "Base URL: " + page.settings.callBaseUrl
                         onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
@@ -344,8 +350,18 @@ Item {
                         objectName: "callBaseUrlDefault"
                         width: Units.mm(25)
                         text: "Default"
-                        onClicked: page.settings.resetCallBaseUrl()
+                        onClicked: { page.callUrlError = ""; page.settings.resetCallBaseUrl() }
                     }
+                }
+                Label {
+                    objectName: "callBaseUrlError"
+                    visible: page.callUrlError !== ""
+                    width: column.width
+                    text: page.callUrlError
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                    font.bold: true
+                    wrapMode: Text.WordWrap
                 }
             }
             ChoiceRow {
@@ -410,7 +426,11 @@ Item {
     Keyboard {
         id: keyboard
         rightInset: page.rightInset
-        onAccepted: (text) => page.settings.callBaseUrl = text.trim()
+        onAccepted: (text) => {
+            const url = text.trim()
+            page.settings.callBaseUrl = url
+            page.callUrlError = page.settings.callBaseUrl === url ? "" : "Not a valid http or https URL"
+        }
     }
 
     TrackColorSheet {

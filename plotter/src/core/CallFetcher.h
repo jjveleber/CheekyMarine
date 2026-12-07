@@ -41,6 +41,7 @@ class CallFetcher : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString lastResult READ lastResult NOTIFY lastResultChanged)
     Q_PROPERTY(QDateTime lastCheck READ lastCheck NOTIFY lastResultChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
     static constexpr int kIntervalMs = 15 * 60 * 1000;
     CallFetcher(HttpGetter& http, CallStore& store, std::function<QDateTime()> now, QObject* parent = nullptr);
@@ -48,6 +49,7 @@ public:
     void setBaseUrl(const QUrl& base) { m_base = base; }
     void start(); // one check now, then every kIntervalMs
     Q_INVOKABLE void updateNow(); // a check now; ignored while one is running
+    bool busy() const { return m_running; } // a check is running
     QString lastResult() const { return m_result; }
     bool lastCheckOffline() const { return m_offline; } // no network, or no check yet
     QDateTime lastCheck() const;
@@ -55,6 +57,7 @@ public:
 signals:
     void callChanged(); // a new state or areas file was saved
     void lastResultChanged();
+    void busyChanged();
 
 private:
     void onState(const HttpGetter::Reply& r);

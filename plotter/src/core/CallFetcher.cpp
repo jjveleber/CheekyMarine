@@ -80,6 +80,7 @@ void CallFetcher::updateNow()
     if (m_running)
         return;
     m_running = true;
+    emit busyChanged();
     m_changed = false;
     m_offline = false;
     QHash<QByteArray, QByteArray> h;
@@ -181,4 +182,5 @@ void CallFetcher::finish(const QString& result)
     if (m_changed)
         emit callChanged();
     emit lastResultChanged();
+    emit busyChanged();
 }

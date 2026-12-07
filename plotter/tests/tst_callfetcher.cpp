@@ -220,6 +220,43 @@ private slots:
         f.updateNow();
         QCOMPARE(http.sent.size(), size_t(2));
     }
+    void busyWhileChecking()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        QSignalSpy busy(&f, &CallFetcher::busyChanged);
+        QVERIFY(!f.busy());
+        f.updateNow();
+        QVERIFY(f.busy());
+        QCOMPARE(busy.count(), 1);
+        f.updateNow(); // ignored: no second signal
+        QCOMPARE(busy.count(), 1);
+        http.answer(200, state, {{"etag", "\"e1\""}});
+        QVERIFY(f.busy()); // the areas step is still running
+        http.answer(200, areas, {{"last-modified", "Mon, 01 Dec 2026 00:00:00 GMT"}});
+        QVERIFY(!f.busy());
+        QCOMPARE(busy.count(), 2);
+    }
+    void busyClearsOnFailureAndTimeout()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        QSignalSpy busy(&f, &CallFetcher::busyChanged);
+        f.updateNow();
+        http.answer(500, {});
+        QVERIFY(!f.busy());
+        QCOMPARE(busy.count(), 2);
+        f.updateNow();
+        http.answer(0, {}, {}, QStringLiteral("Operation canceled")); // timeout
+        QVERIFY(!f.busy());
+        QCOMPARE(busy.count(), 4);
+    }
     void oneAtATime()
     {
         QTemporaryDir tmp;
