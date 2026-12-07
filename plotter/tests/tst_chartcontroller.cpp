@@ -2068,6 +2068,113 @@ private slots:
         QCOMPARE(changed.count(), 2);
     }
 
+    // #165: a vessel snapshot that changes nothing on the chart writes nothing to the map (each
+    // write makes MapLibre render a frame).
+    void unchangedVesselWritesNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        VesselState v = boat();
+        v.hdgRad = 1.0;
+        v.hdgRef = "True";
+        v.cogRad = 1.1;
+        v.sogMs = 3;
+        r.vessel.setState(v);
+        const auto cameras = r.map.cameras.size();
+        r.map.calls.clear();
+        v.depthM = 12; // not drawn on the chart
+        r.vessel.setState(v);
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 0);
+        QCOMPARE(r.map.cameras.size(), cameras);
+        v.lat = 47.981; // a move writes both
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+    }
+
+    // Recenter, a style reload and the end of a gesture apply the camera even if it did not change.
+    void cameraReappliedWhenAsked() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        auto n = r.map.cameras.size();
+        r.ctrl->recenter();
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        r.map.calls.clear();
+        r.ctrl->setPalette("night");
+        r.map.loaded();
+        QCOMPARE(r.map.cameras.size(), n + 2);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1); // re-added after the load
+    }
+
+    // In head-up and course-up the map turns only when the bearing moves 1 degree or more from the
+    // bearing shown; a small change neither turns nor moves the map.
+    void bearingDeadBand_data() {
+        QTest::addColumn<QString>("orientation");
+        QTest::newRow("head") << "head";
+        QTest::newRow("course") << "course";
+    }
+    void bearingDeadBand() {
+        QFETCH(QString, orientation);
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation(orientation);
+        r.make();
+        r.map.loaded();
+        const auto at = [&](double deg, double lat = 47.98) {
+            VesselState v = boat();
+            v.lat = lat;
+            v.hdgRad = deg * kPi / 180;
+            v.hdgRef = "True";
+            v.cogRad = deg * kPi / 180;
+            v.sogMs = 3;
+            r.vessel.setState(v);
+        };
+        const auto bearingIs = [&](double want) { return std::abs(r.map.cameras.last().bearing - want) < 1e-6; };
+        at(90);
+        auto n = r.map.cameras.size();
+        QVERIFY(bearingIs(90));
+        at(90.6);
+        at(89.5);
+        QCOMPARE(r.map.cameras.size(), n);
+        at(91.2);
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        QVERIFY(bearingIs(91.2));
+        at(91.6, 47.981); // a move with a small turn keeps the bearing shown
+        QCOMPARE(r.map.cameras.size(), n + 2);
+        QVERIFY(bearingIs(91.2));
+        at(359.6);
+        QVERIFY(bearingIs(359.6));
+        n = r.map.cameras.size();
+        at(0.3); // 0.7 degrees across north
+        QCOMPARE(r.map.cameras.size(), n);
+        at(0.7);
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        QVERIFY(bearingIs(0.7));
+    }
+
+    void unchangedTracksAndAisWriteNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.map.calls.clear();
+        const QList<LatLon> line{{47.98, -122.23}, {47.99, -122.24}};
+        r.ctrl->setTracks({line});
+        r.ctrl->setTracks({line});
+        r.ctrl->setActiveTrack(line);
+        r.ctrl->setActiveTrack(line);
+        r.ais.setTargets(fixtureTargets());
+        r.ais.setTargets(fixtureTargets());
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kTracksSource), 1);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kActiveTrackSource), 1);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kAisSource), 1);
+    }
+
     // The first camera can come while the viewport has no height yet; a resize re-applies it so
     // the boat lands in the lower third without waiting for the next vessel update.
     void viewportResizeReappliesFollowCamera() {

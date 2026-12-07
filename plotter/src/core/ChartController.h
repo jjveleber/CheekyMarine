@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <array>
 #include <optional>
 
 struct Depths;
@@ -161,6 +162,8 @@ private:
     void applyTrackStyle();
     void refreshSelection();
     void applyCamera();
+    void setCamera(double lat, double lon, double zoom, double bearingDeg);
+    void pushGeoJson(const QString& source, const QJsonObject& featureCollection);
     QList<QJsonObject> callLayers() const;
     void addCallLayers();
     void applyCallStyle();
@@ -197,6 +200,11 @@ private:
     bool m_loadPending = false; // a setStyleJson whose styleLoaded has not arrived yet
     bool m_ready = false;       // runtime sources and layers are on the map
     QHash<QString, QImage> m_images;
+    // What the map holds since the last style load: the runtime sources' last GeoJSON and the last
+    // camera {lat, lon, zoom, bearing}. An unchanged write is skipped (each one renders a frame).
+    QHash<QString, QJsonObject> m_pushed;
+    std::optional<std::array<double, 4>> m_camera;
+    std::optional<double> m_shownBearing; // head-up and course-up: the bearing on screen (1 degree dead-band)
     QList<QList<LatLon>> m_tracks;
     QList<LatLon> m_activeTrack;
     QList<LatLon> m_seedTrack;
