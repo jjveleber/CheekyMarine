@@ -19,6 +19,18 @@ QUrl withPath(const QUrl& base, const QString& path)
     u.setPath(path);
     return u;
 }
+bool isOffline(QNetworkReply::NetworkError e)
+{
+    switch (e) {
+    case QNetworkReply::HostNotFoundError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::UnknownNetworkError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+        return true;
+    default:
+        return false;
+    }
+}
 bool ok(const HttpGetter::Reply& r) { return r.error.isEmpty() && r.status != 0; }
 }
 
@@ -39,8 +51,10 @@ void QtHttpGetter::get(const QUrl& url, const QHash<QByteArray, QByteArray>& hea
         for (const auto& p : rep->rawHeaderPairs())
             r.headers.insert(p.first.toLower(), p.second);
         // A 304 reports a protocol error in Qt; it is an answer here.
-        if (rep->error() != QNetworkReply::NoError && r.status == 0)
+        if (rep->error() != QNetworkReply::NoError && r.status == 0) {
             r.error = rep->errorString();
+            r.offline = isOffline(rep->error());
+        }
         rep->deleteLater();
         done(std::move(r));
     });
@@ -67,6 +81,7 @@ void CallFetcher::updateNow()
         return;
     m_running = true;
     m_changed = false;
+    m_offline = false;
     QHash<QByteArray, QByteArray> h;
     const CallStore::Meta m = m_store.meta();
     if (!m.etag.isEmpty() && m_store.state())
@@ -77,6 +92,7 @@ void CallFetcher::updateNow()
 void CallFetcher::onState(const HttpGetter::Reply& r)
 {
     if (!ok(r)) {
+        m_offline = r.offline;
         finish(kUnreachable);
         return;
     }
@@ -138,6 +154,7 @@ void CallFetcher::fetchAreas()
 void CallFetcher::onAreas(const HttpGetter::Reply& r)
 {
     if (!ok(r) || (r.status != 200 && r.status != 304)) {
+        m_offline = r.offline;
         finish(kUnreachable);
         return;
     }

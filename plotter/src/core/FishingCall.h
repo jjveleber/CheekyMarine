@@ -45,6 +45,7 @@ public:
     QString chip() const;
     bool chipAlert() const;
 
+    void setCheckOffline(bool offline); // the last check found no network; true until a check says otherwise
     void reload();                                   // from the store; connect to CallFetcher::callChanged
     // The map's visible box: the day bar counts only areas whose box meets it (spec 6.5). Until the
     // first call every area counts. Signals timeChanged only when the set of areas in view changes.
@@ -92,6 +93,7 @@ private:
     QHash<QString, Box> m_areaBoxes;   // each area's ring box, built on reload
     std::optional<Box> m_view;         // the map's visible box; none = every area is in view
     std::optional<QSet<QString>> m_inView; // ids whose box meets m_view
+    bool m_checkOffline = true;
     QDateTime m_chosen; // invalid while at now
     bool m_barOpen = false;
     QString m_fieldsKey;

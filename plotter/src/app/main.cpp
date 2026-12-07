@@ -291,6 +291,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(&settings, &Settings::callBaseUrlChanged, &fetcher, applyCallBaseUrl);
     FishingCall call(callStore, vessel, settings, [] { return QDateTime::currentDateTime(); });
     QObject::connect(&fetcher, &CallFetcher::callChanged, &call, &FishingCall::reload);
+    QObject::connect(&fetcher, &CallFetcher::lastResultChanged, &call,
+                     [&] { call.setCheckOffline(fetcher.lastCheckOffline()); });
 
     // The saved views and the draft of the shown one (Main.qml loads the current view into it).
     ViewsModel views(*store, settings, [] { return QDateTime::currentSecsSinceEpoch(); });

@@ -31,7 +31,7 @@ public:
         sent.push_back({url, headers, std::move(done)});
         pending.push_back(sent.size() - 1);
     }
-    void answer(int status, const QByteArray& body, const Headers& h = {}, const QString& error = {})
+    void answer(int status, const QByteArray& body, const Headers& h = {}, const QString& error = {}, bool offline = false)
     {
         QVERIFY(!pending.empty());
         const size_t i = pending.front();
@@ -41,6 +41,7 @@ public:
         r.body = body;
         r.headers = h;
         r.error = error;
+        r.offline = offline;
         sent[i].done(r);
     }
     std::vector<Req> sent;
@@ -136,6 +137,31 @@ private slots:
         QCOMPARE(f.lastResult(), QStringLiteral("Could not reach wa-creel"));
         QCOMPARE(store.state().value(), state);
         QCOMPARE(store.areas().value(), areas);
+    }
+    void offlineOnlyWhenNoNetwork()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        QVERIFY(f.lastCheckOffline()); // no check yet
+        f.updateNow();
+        http.answer(0, {}, {}, QStringLiteral("Host not found"), true);
+        QVERIFY(f.lastCheckOffline());
+        f.updateNow();
+        http.answer(0, {}, {}, QStringLiteral("No functional TLS backend"));
+        QVERIFY(!f.lastCheckOffline());
+        f.updateNow();
+        http.answer(500, {});
+        QVERIFY(!f.lastCheckOffline());
+        f.updateNow();
+        http.answer(200, state, {{"etag", "\"a\""}});
+        http.answer(0, {}, {}, QStringLiteral("Host not found"), true); // areas step
+        QVERIFY(f.lastCheckOffline());
+        f.updateNow();
+        http.answer(200, QByteArray("junk"));
+        QVERIFY(!f.lastCheckOffline());
     }
     void unknownIdRefetchesAreas()
     {

@@ -43,6 +43,13 @@ FishingCall::FishingCall(CallStore& store, VesselModel& vessel, Settings& settin
     reload();
 }
 
+void FishingCall::setCheckOffline(bool offline)
+{
+    if (m_checkOffline == offline) return;
+    m_checkOffline = offline;
+    emit timeChanged();
+}
+
 void FishingCall::reload()
 {
     m_areas.clear();
@@ -210,7 +217,9 @@ QVariantMap FishingCall::day() const
 
 QString FishingCall::chip() const
 {
-    if (!m_state) return QStringLiteral("No fishing call yet: connect to a network");
+    if (!m_state)
+        return m_checkOffline ? QStringLiteral("No fishing call yet: connect to a network")
+                              : QStringLiteral("No fishing call yet: download failed");
     if (step() < 0) return QStringLiteral("No call for this time");
     const QString from = QStringLiteral("Call from ") + clock12(m_state->generatedAt);
     if (chipAlert()) return from + QStringLiteral(" is old");

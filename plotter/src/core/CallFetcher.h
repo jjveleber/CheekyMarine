@@ -19,6 +19,7 @@ public:
         QByteArray body;
         QHash<QByteArray, QByteArray> headers;
         QString error; // set when the request did not complete
+        bool offline = false; // the request failed because there is no network
     };
     virtual ~HttpGetter() = default;
     virtual void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) = 0;
@@ -48,6 +49,7 @@ public:
     void start(); // one check now, then every kIntervalMs
     Q_INVOKABLE void updateNow(); // a check now; ignored while one is running
     QString lastResult() const { return m_result; }
+    bool lastCheckOffline() const { return m_offline; } // no network, or no check yet
     QDateTime lastCheck() const;
 
 signals:
@@ -67,6 +69,7 @@ private:
     QUrl m_base;
     QTimer m_timer;
     QString m_result;
+    bool m_offline = true;
     bool m_running = false;
     bool m_changed = false;
     QString m_stateResult; // result line for the state step, kept while areas run

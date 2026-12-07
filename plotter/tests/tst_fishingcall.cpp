@@ -164,6 +164,15 @@ private slots:
         QVERIFY(r.call->areasGeoJson().value(QStringLiteral("features")).toArray().isEmpty());
         QVERIFY(!r.call->property("generated").toDateTime().isValid());
     }
+    void missingAfterFailedDownload()
+    {
+        Rig r{QByteArray(), QByteArray()};
+        r.call->setCheckOffline(false);
+        QCOMPARE(r.call->chip(), QStringLiteral("No fishing call yet: download failed"));
+        QVERIFY(r.call->chipAlert());
+        r.call->setCheckOffline(true);
+        QCOMPARE(r.call->chip(), QStringLiteral("No fishing call yet: connect to a network"));
+    }
     void generatedTime()
     {
         Rig r;
