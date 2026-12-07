@@ -276,6 +276,24 @@ private slots:
         QVERIFY(am.targets().isEmpty());
         QCOMPARE(ch.count(), 2);
     }
+    // #165: the same targets again do not reset the model (a reset redraws the AIS overlay).
+    void sameAisTargetsDoNotReset() {
+        AisModel am;
+        am.setLive(true);
+        AisTarget t;
+        t.mmsi = 7;
+        t.posAge = 3;
+        QSignalSpy rs(&am, &AisModel::modelReset);
+        am.setTargets({t});
+        am.setTargets({t});
+        QCOMPARE(rs.count(), 1);
+        t.posAge = 4;
+        am.setTargets({t});
+        QCOMPARE(rs.count(), 2);
+        am.setTargets({});
+        am.setTargets({});
+        QCOMPARE(rs.count(), 3);
+    }
     // Contract: not live shows "--"; a late setState or setTargets must not repopulate the cleared models.
     void modelsIgnoreDataWhileNotLive() {
         VesselModel vm;

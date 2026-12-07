@@ -18,4 +18,6 @@ struct AisTarget {
     double age = 0;
     QString name;
     std::optional<int> shipType, navStatus;
+
+    bool operator==(const AisTarget&) const = default;
 };

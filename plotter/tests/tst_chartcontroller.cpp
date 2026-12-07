@@ -120,6 +120,11 @@ public:
     double zoom() const override { return zoomValue; }
     double viewportHeight() const override { return height; }
     QRectF visibleBounds() const override { return bounds; }
+    // A pinch or wheel zoom done by the map itself (MapLibreChartMap::scaleBy), not by the controller.
+    void zoomByUser(double zoom) {
+        zoomValue = zoom;
+        emit cameraChanged();
+    }
     void setVisibleBounds(double west, double south, double east, double north) {
         bounds = QRectF(QPointF(west, south), QPointF(east, north));
         emit cameraChanged();
@@ -772,7 +777,7 @@ private slots:
         QCOMPARE(inUse(*r.ctrl), (QStringList{"charts san-juan 1.1.0", "bathy puget-north 1.0.0"}));
         r.map.loaded();
         // the one drawn charts pack has {0, 4}: the other pack's 3.6 is not on screen
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],4])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],4])"));
         r.ctrl->setMode("fish");
         QCOMPARE(srcUrl(r.map.styles[1], "bathy"), "mbtiles://" + r.packsDir() + "/bathy-puget-north-1.0.0/bathy.mbtiles");
         QCOMPARE(encUrl(r.map.styles[1]), "mbtiles://" + newest + "/enc.mbtiles");
@@ -914,7 +919,7 @@ private slots:
         QCOMPARE(r.ctrl->packModes(), modes("merged", "single"));
         r.map.loaded();
         // kValdco alone would give 3.6
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],2])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],2])"));
     }
 
     void stylesFromNewestMemberOnDisk() {
@@ -1021,7 +1026,7 @@ private slots:
         r.make();
         r.map.loaded();
         // puget-north alone would give 3.6; the union {0, 0.9, 1.8, 2, 3.6, ...} gives 2
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],2])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],2])"));
         QCOMPARE(r.ctrl->minZoom(), 6.0);
         QCOMPARE(r.ctrl->maxZoom(), 18.0);
         QCOMPARE(r.ctrl->legend().size(), 3); // Blds/type, Sand/type, Blds/kind2
@@ -1091,7 +1096,28 @@ private slots:
         QVERIFY(r.map.sources.isEmpty()); // nothing runtime before the style has loaded
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety"),
+                 json(R"(["all",["!=",["geometry-type"],"Point"],["==",["to-number",["get","VALDCO"]],3.6]])"));
+    }
+
+    // #153: the loaded style's line layers leave point features out, also after a depth change.
+    void lineLayersSkipPointFeatures() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        const QJsonValue guard = json(R"(["!=",["geometry-type"],"Point"])");
+        int lines = 0;
+        for (const QJsonValue& l : r.map.styles.last()["layers"].toArray()) {
+            if (l["type"].toString() != "line") continue;
+            ++lines;
+            const QJsonValue f = l["filter"];
+            QVERIFY2(f == guard || (f.isArray() && f[0] == QJsonValue("all") && f[1] == guard),
+                     qPrintable(l["id"].toString()));
+        }
+        QVERIFY(lines > 0);
+        QVERIFY(r.settings->setDepths(1.5, 4.0, 12.0));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[1], guard);
     }
 
     void depthChangeReappliesWithoutReload() {
@@ -1103,7 +1129,8 @@ private slots:
         QVERIFY(r.settings->setDepths(1.5, 4.0, 12.0));
         QVERIFY(r.map.calls.filter(QRegularExpression("^filter:")).size() > 0);
         QCOMPARE(r.map.count("style"), 0);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],5])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety"),
+                 json(R"(["all",["!=",["geometry-type"],"Point"],["==",["to-number",["get","VALDCO"]],5]])"));
         QCOMPARE(r.map.filters.value("depare-vshallow"), json(R"(["<",["to-number",["get","DRVAL1"]],1.5])"));
     }
 
@@ -1133,7 +1160,7 @@ private slots:
         QVERIFY(r.ctrl->fishAvailable());
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
     }
 
     // The only charts pack refused: nothing is loaded and nothing crashes.
@@ -1228,7 +1255,7 @@ private slots:
         QVERIFY(r.map.sources.isEmpty()); // the reload dropped them
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
     }
 
     void reentrantStyleLoaded() {
@@ -2045,6 +2072,197 @@ private slots:
         r.ctrl->selectMmsi(999999999);
         QVERIFY(r.ctrl->aisSelection().isEmpty());
         QCOMPARE(changed.count(), 2);
+    }
+
+    // #165: a vessel snapshot that changes nothing on the chart writes nothing to the map (each
+    // write makes MapLibre render a frame).
+    void unchangedVesselWritesNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        VesselState v = boat();
+        v.hdgRad = 1.0;
+        v.hdgRef = "True";
+        v.cogRad = 1.1;
+        v.sogMs = 3;
+        r.vessel.setState(v);
+        const auto cameras = r.map.cameras.size();
+        r.map.calls.clear();
+        v.depthM = 12; // not drawn on the chart
+        r.vessel.setState(v);
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 0);
+        QCOMPARE(r.map.cameras.size(), cameras);
+        v.lat = 47.981; // a move writes both
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+    }
+
+    // #165: GPS jitter under half a screen pixel (at the current zoom and latitude) moves neither the
+    // boat nor the map; drift is measured from the position last drawn, so it moves them once it adds up.
+    void subPixelMoveWritesNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        const double px = metresPerPixel(47.98, r.map.zoom());
+        const auto ownWrites = [&] { return r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource); };
+        const auto moveTo = [&](double pixelsNorth) {
+            const LatLon p = destination({47.98, -122.23}, 0, pixelsNorth * px);
+            VesselState v = boat();
+            v.lat = p.lat;
+            v.lon = p.lon;
+            r.vessel.setState(v);
+            return p;
+        };
+        r.map.calls.clear();
+        const auto cameras = r.map.cameras.size();
+        moveTo(0.2);
+        moveTo(0.4);
+        QCOMPARE(ownWrites(), 0);
+        QCOMPARE(r.map.cameras.size(), cameras);
+        const LatLon p = moveTo(0.6); // 0.6 px from the boat drawn at 0
+        QCOMPARE(ownWrites(), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+        QCOMPARE(r.map.cameras.last().lat, p.lat);
+        const QJsonArray at = r.map.sources.value(OverlayIds::kOwnSource)["features"][0]["geometry"]["coordinates"].toArray();
+        QCOMPARE(at[1].toDouble(), p.lat);
+        moveTo(0.9); // 0.3 px from the boat drawn at 0.6
+        QCOMPARE(ownWrites(), 1);
+        QCOMPARE(r.map.cameras.size(), cameras + 1);
+    }
+
+    // The dead-band is measured at the current zoom: an offset under half a pixel at zoom 13 is
+    // 0.8 px at zoom 14, so a zoom in draws the boat and centers the map where it really is.
+    void subPixelDeadBandFollowsZoom() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        QCOMPARE(r.map.zoom(), 13.0);
+        const LatLon p = destination({47.98, -122.23}, 0, 0.4 * metresPerPixel(47.98, 13));
+        VesselState v = boat();
+        v.lat = p.lat;
+        v.lon = p.lon;
+        r.map.calls.clear();
+        r.vessel.setState(v);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 0);
+        r.ctrl->zoomIn();
+        QCOMPARE(r.map.cameras.last().zoom, 14.0);
+        QCOMPARE(r.map.cameras.last().lat, p.lat);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+    }
+
+    // With follow off, a pinch zoom re-checks the dead-band at once: the boat is drawn at its real
+    // position without waiting for the next vessel snapshot, and the camera is left alone.
+    void subPixelDeadBandRecheckedOnUserZoom() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        r.map.gesture(); // follow off
+        const LatLon p = destination({47.98, -122.23}, 0, 0.4 * metresPerPixel(47.98, 13));
+        VesselState v = boat();
+        v.lat = p.lat;
+        v.lon = p.lon;
+        r.vessel.setState(v);
+        r.map.calls.clear();
+        const auto cameras = r.map.cameras.size();
+        r.map.zoomByUser(18);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+        const QJsonArray at = r.map.sources.value(OverlayIds::kOwnSource)["features"][0]["geometry"]["coordinates"].toArray();
+        QCOMPARE(at[1].toDouble(), p.lat);
+        QCOMPARE(r.map.cameras.size(), cameras);
+    }
+
+    // Recenter and a style reload apply the camera even if it did not change. (A pan turns follow off;
+    // turning follow on again re-applies it, see gestureStopsFollowRecenterResumes.)
+    void cameraReappliedWhenAsked() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        auto n = r.map.cameras.size();
+        r.ctrl->recenter();
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        r.map.calls.clear();
+        r.ctrl->setPalette("night");
+        r.map.loaded();
+        QCOMPARE(r.map.cameras.size(), n + 2);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1); // re-added after the load
+    }
+
+    // In head-up and course-up the map turns only when the bearing moves 1 degree or more from the
+    // bearing shown; a small change neither turns nor moves the map.
+    void bearingDeadBand_data() {
+        QTest::addColumn<QString>("orientation");
+        QTest::newRow("head") << "head";
+        QTest::newRow("course") << "course";
+    }
+    void bearingDeadBand() {
+        QFETCH(QString, orientation);
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation(orientation);
+        r.make();
+        r.map.loaded();
+        const auto at = [&](double deg, double lat = 47.98) {
+            VesselState v = boat();
+            v.lat = lat;
+            v.hdgRad = deg * kPi / 180;
+            v.hdgRef = "True";
+            v.cogRad = deg * kPi / 180;
+            v.sogMs = 3;
+            r.vessel.setState(v);
+        };
+        const auto bearingIs = [&](double want) { return std::abs(r.map.cameras.last().bearing - want) < 1e-6; };
+        at(90);
+        auto n = r.map.cameras.size();
+        QVERIFY(bearingIs(90));
+        at(90.6);
+        at(89.5);
+        QCOMPARE(r.map.cameras.size(), n);
+        at(91.2);
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        QVERIFY(bearingIs(91.2));
+        at(91.6, 47.981); // a move with a small turn keeps the bearing shown
+        QCOMPARE(r.map.cameras.size(), n + 2);
+        QVERIFY(bearingIs(91.2));
+        at(359.6);
+        QVERIFY(bearingIs(359.6));
+        n = r.map.cameras.size();
+        at(0.3); // 0.7 degrees across north
+        QCOMPARE(r.map.cameras.size(), n);
+        at(0.7);
+        QCOMPARE(r.map.cameras.size(), n + 1);
+        QVERIFY(bearingIs(0.7));
+    }
+
+    void unchangedTracksAndAisWriteNothing() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.map.calls.clear();
+        const QList<LatLon> line{{47.98, -122.23}, {47.99, -122.24}};
+        r.ctrl->setTracks({line});
+        r.ctrl->setTracks({line});
+        r.ctrl->setActiveTrack(line);
+        r.ctrl->setActiveTrack(line);
+        r.ais.setTargets(fixtureTargets());
+        r.ais.setTargets(fixtureTargets());
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kTracksSource), 1);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kActiveTrackSource), 1);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kAisSource), 1);
     }
 
     // The first camera can come while the viewport has no height yet; a resize re-applies it so

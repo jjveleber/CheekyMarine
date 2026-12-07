@@ -11,7 +11,8 @@ class VesselModel;
 // The palette in use ("day", "dusk", "night"). Manual paletteMode values are used as is; "auto"
 // follows the sun at the vessel position, at the GNSS time when known, else nowUtc(). Re-evaluated
 // every 60 s, on a paletteMode change and when a position arrives after none. Without a position it
-// keeps the last palette, initially the lastPalette setting; every palette applied is stored there.
+// follows the sun at nowUtc() and the last known position (Settings::lastLat/lastLon, the home port
+// until one is seen). It starts in the lastPalette setting; every palette applied is stored there.
 class PaletteController : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString palette READ palette NOTIFY paletteChanged)

@@ -133,18 +133,46 @@ private slots:
         QCOMPARE(r.ctrl->palette(), QStringLiteral("night"));
     }
 
-    void autoWithoutPositionKeepsPrevious() {
+    // #151: without a position, auto uses the system clock at the home port (Everett) until a
+    // position has been seen, then at the last known position; it no longer keeps the last palette.
+    void autoWithoutPositionUsesHomePortAndClock() {
         Rig r;
         QVERIFY(r.settings);
+        r.settings->setLastPalette("night"); // as if the last run ended at night
+        r.now = utc("2026-06-21T20:00:00Z"); // 1 PM in Everett
         r.make();
-        QCOMPARE(r.ctrl->palette(), QStringLiteral("day")); // initially day
-        r.vessel.setState(seattleAt(utc("2026-06-21T04:30:00Z")));
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("day"));
+        r.now = utc("2026-06-21T04:30:00Z"); // 9:30 PM, after sunset
         r.ctrl->evaluate();
         QCOMPARE(r.ctrl->palette(), QStringLiteral("dusk"));
-        r.now = utc("2026-06-21T05:00:00Z"); // would be night, but there is no position
-        r.vessel.setLive(false);
+        r.now = utc("2026-06-21T08:00:00Z"); // 1 AM
         r.ctrl->evaluate();
-        QCOMPARE(r.ctrl->palette(), QStringLiteral("dusk"));
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("night"));
+    }
+
+    void autoWithoutPositionUsesLastKnownPosition() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.now = utc("2026-06-21T08:00:00Z"); // 1 AM in Everett, 9 AM in London
+        r.make();
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("night"));
+        VesselState london;
+        london.lat = 51.5;
+        london.lon = -0.12;
+        r.vessel.setState(london);
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("day"));
+        r.vessel.setLive(false); // the fix is lost
+        r.ctrl->evaluate();
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("day"));
+        r.now = utc("2026-06-21T22:00:00Z"); // 11 PM in London, 3 PM in Everett
+        r.ctrl->evaluate();
+        QCOMPARE(r.ctrl->palette(), QStringLiteral("night"));
+
+        // The last known position is stored: a restart with no position still uses it.
+        r.ctrl.reset();
+        Settings reopened(*r.store);
+        PaletteController c(reopened, r.vessel, [&r] { return r.now; });
+        QCOMPARE(c.palette(), QStringLiteral("night"));
     }
 
     // Every applied palette is stored as lastPalette; an auto start without a fix begins in it, so a
@@ -160,10 +188,14 @@ private slots:
         r.settings->setPaletteMode("auto");
         QCOMPARE(r.settings->lastPalette(), QStringLiteral("night"));
         r.ctrl.reset();
-        r.vessel.setLive(false); // restart with no position yet
+        r.vessel.setLive(false); // restart with no position yet, still night by the clock
+        r.now = utc("2026-06-21T05:00:00Z");
         Settings reopened(*r.store);
         PaletteController c(reopened, r.vessel, [&r] { return r.now; });
+        QSignalSpy spy(&c, &PaletteController::paletteChanged);
         QCOMPARE(c.palette(), QStringLiteral("night"));
+        c.evaluate();
+        QCOMPARE(spy.count(), 0);
     }
 
     // Startup has no position; the first fix decides at once rather than up to a minute later.

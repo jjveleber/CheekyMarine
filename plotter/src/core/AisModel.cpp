@@ -30,6 +30,7 @@ QHash<int, QByteArray> AisModel::roleNames() const {
 
 void AisModel::setTargets(const QList<AisTarget> &t) {
     if (!m_live) return;  // not live shows nothing: never repopulate cleared targets
+    if (t == m_targets) return;  // a reset redraws the AIS overlay
     beginResetModel();
     m_targets = t;
     endResetModel();
