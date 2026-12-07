@@ -67,7 +67,7 @@ catches(
 
 - Species list, exactly wa-creel's: Chinook, Coho, Chum, Pink, Sockeye, Lingcod, Halibut, Other. Outcome values exactly `retained` and `released`; UI words "Retained" and "Released".
 - Device id: a UUID made once and kept in `settings` under `deviceId` (my call). wa-creel caps it at 64 chars.
-- Delete writes a tombstone (`deleted = 1`, `updated_at` bumped) and hides the pin. My call: wa-creel hard-deletes when signed out, but the plotter will sync later and a tombstone lets the delete reach the phone. Tombstones never come back to life (wa-creel rule).
+- Delete writes a tombstone (`deleted = 1`, `updated_at` bumped) and hides the pin. My call: wa-creel hard-deletes when signed out, but the plotter will sync later and a tombstone lets the delete reach the phone. Tombstones never come back to life (wa-creel rule). The tombstone row keeps its other columns (`time`, `lat` and `lon` are NOT NULL); project 3's mapper sends a tombstone with only wa-creel's `validTombstone` keys (`id`, `deviceId`, `updatedAt`, `deleted`, plus the server's `serverUpdatedAt`), or the rule rejects the write.
 - Each create and edit is one committed write before the UI confirms, so a power cut after the toast keeps the catch.
 
 ### 6.2 When the fish button works (my call)
