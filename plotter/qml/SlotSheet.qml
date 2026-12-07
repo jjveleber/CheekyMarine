@@ -148,6 +148,7 @@ Rectangle {
         property bool repeating: false
         property real base: 0
         property real since: 0
+        readonly property int repeatDelayMs: delay.interval
         topPadding: 0
         bottomPadding: 0
         font.pixelSize: Units.mm(8)

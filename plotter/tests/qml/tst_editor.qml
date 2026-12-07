@@ -307,6 +307,8 @@ TestCase {
         for (let i = 1; i < seen.length; ++i) verify(seen[i] >= seen[i - 1], "never falls: " + seen)
         compare(plus.base, 25.5, "the repeat starts from the size shown")
         verify(plus.since - pressedAt >= 400 - 5, "the repeat waits 400 ms: " + (plus.since - pressedAt))
+        // The hold above waits up to 10 s, so the timing check cannot catch a longer delay: pin it here.
+        compare(plus.repeatDelayMs, 400, "the repeat delay")
         const heldS = (releasedAt - plus.since) / 1000
         const grown = draftSlot("TR").sizeMm
         const want = plus.base + 2 * heldS
