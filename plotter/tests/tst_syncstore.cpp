@@ -77,6 +77,15 @@ private slots:
         QVERIFY(r.sync->markCatchSynced("a", 200));
         QVERIFY(r.sync->pendingCatches().isEmpty());
     }
+    void markUnsentMakesPending()
+    {
+        Rig r;
+        QVERIFY(r.catches->save(mk("a", kBoat, 100)));
+        QVERIFY(r.sync->markCatchSynced("a", 100));
+        QVERIFY(r.sync->markCatchUnsent("a"));
+        QCOMPARE(r.sync->pendingCatches().size(), 1);
+        QVERIFY(!r.sync->markCatchUnsent("nope")); // unknown id
+    }
     void pendingIncludesTombstones()
     {
         Rig r;

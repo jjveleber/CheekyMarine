@@ -75,6 +75,12 @@ QList<Catch> SyncStore::pendingCatches()
     return out;
 }
 
+bool SyncStore::markCatchUnsent(const QString& id)
+{
+    int n = 0;
+    return run(QStringLiteral("UPDATE catches SET synced_updated_at = NULL WHERE id = ?"), {id}, &n) && n == 1;
+}
+
 bool SyncStore::markCatchSynced(const QString& id, qint64 updatedAt)
 {
     int n = 0;

@@ -23,6 +23,9 @@ public:
 
     // Catches with updated_at > synced_updated_at, or synced_updated_at NULL. Tombstones included.
     QList<Catch> pendingCatches();
+    // Sets synced_updated_at = NULL so the row is pending again (a local win over an older remote copy must be
+    // pushed back). False for an unknown id.
+    bool markCatchUnsent(const QString& id);
     // Sets synced_updated_at = updatedAt only WHERE updated_at = updatedAt: false when the catch was
     // edited since (or is unknown), so it stays pending.
     bool markCatchSynced(const QString& id, qint64 updatedAt);

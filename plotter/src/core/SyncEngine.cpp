@@ -377,7 +377,7 @@ void SyncEngine::pullCatchPage(Done done, bool changed)
     });
 }
 
-// wa-creel pullCatches (sync.js). A local win leaves the row as it is: it is pending when it was edited.
+// wa-creel pullCatches (sync.js). A local win keeps the row and queues it again (live or tombstone), so a copy that fell behind on the account converges.
 bool SyncEngine::mergeRemoteCatch(const Catch& rec)
 {
     std::optional<Catch> local = m_catches.get(rec.id);
@@ -398,7 +398,7 @@ bool SyncEngine::mergeRemoteCatch(const Catch& rec)
     switch (resolveCatch(*local, rec)) {
     case Winner::Remote: return m_sync.applyRemoteCatch(rec.deleted ? tombstoneOver(*local, rec) : rec) || changed;
     case Winner::Same: m_sync.markCatchSynced(local->id, local->updatedAt); break; // the account has this edit
-    case Winner::Local: break;
+    case Winner::Local: m_sync.markCatchUnsent(local->id); break; // the account is behind: push ours back
     }
     return changed;
 }

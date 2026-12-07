@@ -811,6 +811,34 @@ private slots:
         QCOMPARE(gb->updatedAt, qint64(200));
         QCOMPARE(pendingIds(r), QStringList{"a"}); // a was pending before; b did not become pending
     }
+    void localWinOverSyncedRowIsPushedAgain()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        // "a": live, synced at 300. "b": tombstone, synced at 300. The account holds older (200) versions.
+        r.catches->save(mk("a", 300, "Chinook"));
+        r.sync->markCatchSynced("a", 300);
+        Catch b = mk("b", 300);
+        b.deleted = true;
+        r.catches->save(b);
+        r.sync->markCatchSynced("b", 300);
+        http.expect("POST", kUser + ":runQuery",
+            rowsReply({remoteDoc(mk("a", 200, "Coho", "phone"), "2026-12-06T10:00:00Z"), remoteDoc(mk("b", 200, "Coho", "phone"), "2026-12-06T10:00:01Z")}));
+        http.expect("POST", kBase + ":commit", reply(200));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 2);
+        QCOMPARE(r.catches->get("a")->species, QStringLiteral("Chinook"));
+        QVERIFY(r.catches->get("b")->deleted);
+        const QJsonObject w = commits(http)[1]["writes"].toArray()[0].toObject();
+        QCOMPARE(w["update"].toObject()["fields"].toObject()["deleted"].toObject()["booleanValue"].toBool(), true);
+        QVERIFY(pendingIds(r).isEmpty()); // pushed and marked sent
+    }
     void pushLiveAndTombstone()
     {
         Rig r;
