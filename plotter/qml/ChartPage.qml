@@ -604,31 +604,37 @@ Item {
                                            page.tlBottom + (page.blTop - page.tlBottom - height) / 2))
         spacing: Units.mm(1.5)
         // Not tied to barShown: one tap at the helm with the tab bar hidden. Without a position it
-        // is grayed and says so (better no catch than a pin in the wrong place).
-        BigButton {
-            id: catchButton
-            objectName: "catchButton"
+        // is grayed and says so (better no catch than a pin in the wrong place). The MouseArea under
+        // it takes the taps the grayed button lets through, so they never reach the chart.
+        Item {
             visible: page.catchesOn && !page.editing && page.selectedSlot === ""
-            enabled: !page.chart.noPosition
-            contentItem: Column {
-                spacing: Units.mm(0.5)
-                Icon {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Units.mm(7)
-                    height: width
-                    name: "fish"
-                    color: catchButton.enabled ? Theme.buttonText : Theme.disabledText
+            width: catchButton.width
+            height: catchButton.height
+            MouseArea { anchors.fill: parent }
+            BigButton {
+                id: catchButton
+                objectName: "catchButton"
+                enabled: !page.chart.noPosition
+                contentItem: Column {
+                    spacing: Units.mm(0.5)
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Units.mm(7)
+                        height: width
+                        name: "fish"
+                        color: catchButton.enabled ? Theme.buttonText : Theme.disabledText
+                    }
+                    Label {
+                        objectName: "catchNoPosition"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: !catchButton.enabled
+                        text: "No position"
+                        color: Theme.disabledText
+                        font.pixelSize: Units.mm(3)
+                    }
                 }
-                Label {
-                    objectName: "catchNoPosition"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: !catchButton.enabled
-                    text: "No position"
-                    color: Theme.disabledText
-                    font.pixelSize: Units.mm(3)
-                }
+                onClicked: page.logCatch()
             }
-            onClicked: page.logCatch()
         }
         BigButton {
             objectName: "legendButton"

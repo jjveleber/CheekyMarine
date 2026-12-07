@@ -2421,9 +2421,17 @@ TestCase {
         compare(label.text, "No position")
         const l = H.box(label, b)
         verify(l.x >= -0.5 && l.y >= -0.5 && l.x + l.w <= b.width + 0.5 && l.y + l.h <= b.height + 0.5, "inside the button")
+        // The grayed button swallows the tap: nothing reaches the chart under it.
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        chartStub.catchHit = "c7"
+        catchStub.add("c7")
         mouseClick(b)
         compare(catchStub.logs, 0)
         verify(!item(main, "catchSheet").visible)
+        verify(!item(main, "areaSheet").visible, "no area sheet under the button")
+        compare(plain.count, 0, "no plain tap")
+        compare(chartStub.selects, 0, "no AIS pick")
         chartStub.noPosition = false
         verify(b.enabled)
         verify(!label.visible)
