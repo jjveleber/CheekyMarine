@@ -103,6 +103,7 @@ QImage fish(double lengthPx, double outlinePx) {
     const int len = std::max(8, int(std::lround(lengthPx)));
     const double s = len / 30.0;
     QPainterPath path;
+    path.setFillRule(Qt::WindingFill); // the body and tail overlap at the join: no hole there
     path.moveTo(2, 9);
     path.cubicTo(6, 2.5, 17, 1.5, 22.5, 9);
     path.cubicTo(17, 16.5, 6, 15.5, 2, 9);

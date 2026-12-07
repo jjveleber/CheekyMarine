@@ -318,6 +318,19 @@ private slots:
         }
     }
 
+    // The body and tail overlap at the join (x 22 to 22.5 of the 30 x 18 box): the fill covers it,
+    // no hole. A large scale makes the overlap several pixels wide.
+    void catchPinNoHoleAtTailJoin() {
+        const QImage img = chartIcons(40.0, QStringLiteral("day")).value(OverlayIds::kCatchImage)
+                               .convertToFormat(QImage::Format_ARGB32);
+        const double s = img.width() / 30.0;
+        const QColor c = img.pixelColor(int(22.25 * s), img.height() / 2);
+        const QColor want("#e0119d");
+        QVERIFY2(std::abs(c.red() - want.red()) <= 8 && std::abs(c.green() - want.green()) <= 8 &&
+                     std::abs(c.blue() - want.blue()) <= 8 && c.alpha() == 255,
+                 qPrintable(c.name(QColor::HexArgb)));
+    }
+
     void dayIconsUseDayColours() {
         const auto icons = chartIcons(4.0, QStringLiteral("day"));
         const QImage boat = icons.value(OverlayIds::kBoatImage).convertToFormat(QImage::Format_ARGB32);
