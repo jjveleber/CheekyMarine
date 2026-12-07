@@ -23,6 +23,9 @@ import QtQuick.Controls.Basic
 // day bar's idle time with no touch; an alert chip (old, missing or no call for this time) always
 // shows. A tap on an area (areas shown) or on a live slot showing the Area field opens
 // the area sheet on the right; a tap on the chart outside it, or its X, closes it.
+// With a catch log (`catchLog`) and the view's catches shown, the fish button (left column, over
+// Legend) logs a catch at the boat, shows a toast with the chips and opens the catch sheet on the
+// right; a tap on a pin opens that catch's sheet. One sheet at a time: area or catch.
 Item {
     id: page
     required property QtObject chart   // ChartController
@@ -42,6 +45,7 @@ Item {
     signal handleDragged(string slotId, real innerX, real innerY)
     signal plainTap()                  // a tap on the chart that is not on an AIS target
     property QtObject call: null       // FishingCall, or null: no day bar, clock button or chip
+    property QtObject catchLog: null   // CatchLog, or null: no fish button, catch sheet or pin taps
 
     // The view's call on and a call to show: the day bar, clock button and chip may show.
     readonly property bool callOn: call !== null && draft.call.on === true
@@ -60,6 +64,7 @@ Item {
     property string sheetArea: ""      // the area whose sheet is open, "" = none
     function openArea(id) {
         if (!callOn || id === "") return
+        closeCatch()
         sheetArea = id
         chart.setCallSelected(id)
     }
@@ -67,6 +72,39 @@ Item {
         if (sheetArea === "") return
         sheetArea = ""
         chart.setCallSelected("")
+    }
+    // The fish button, the catch sheet and pin taps: the call on and the view's catches shown.
+    readonly property bool catchesOn: callOn && catchLog !== null && draft.call.catches !== "hide"
+    onCatchesOnChanged: if (!catchesOn) closeCatch()
+    property string sheetCatch: ""     // the catch whose sheet is open, "" = none
+    function openCatch(id) {
+        if (!catchesOn || id === "") return
+        closeArea()
+        sheetCatch = id
+    }
+    function closeCatch() { sheetCatch = "" }
+    // The toast after a fish button tap, with the chips; hidden after catchToastMs.
+    property int catchToastMs: 3000
+    property string catchToastText: ""
+    property bool catchToastAlert: false
+    function showCatchToast(text, alert) {
+        catchToastText = text
+        catchToastAlert = alert
+        catchToastTimer.restart()
+    }
+    Timer {
+        id: catchToastTimer
+        interval: page.catchToastMs
+        onTriggered: page.catchToastText = ""
+    }
+    function logCatch() {
+        const id = catchLog.logCatch()
+        if (id === "") {
+            showCatchToast("Catch not logged", true)
+            return
+        }
+        showCatchToast("Catch logged " + catchLog.info(id).logged, false)
+        openCatch(id)
     }
     // Off also closes a tap-mode bar, so the fields go back to now (spec 6.6).
     onCallOnChanged: if (!callOn) {
@@ -106,13 +144,15 @@ Item {
     property real leftInset: 0
     property real rightBarInset: 0
     readonly property real margin: Units.mm(1.5)
-    // Inner edges of the right corner slots (the corner area's edge when a slot is off): the zoom
-    // column sits centred between them, or left of them when the gap is too small.
+    // Inner edges of the corner slots (the corner area's edge when a slot is off): the zoom column
+    // sits centered between the right ones, or left of them when the gap is too small; the left
+    // column likewise between the left ones, or right of them.
     property real trBottom: cornerArea.y
     property real brTop: cornerArea.y + cornerArea.height
     property real tlBottom: cornerArea.y
     property real blTop: cornerArea.y + cornerArea.height
     property real blRight: cornerArea.x
+    property real tlRight: cornerArea.x
     property real trLeft: cornerArea.x + cornerArea.width
     property real brLeft: cornerArea.x + cornerArea.width
 
@@ -252,25 +292,30 @@ Item {
             }
         }
         // A tap (not a pan) picks the nearest AIS target within 8 mm; a miss changes nothing and is
-        // a plain tap, unless it is on a fishing area (areas shown), which opens the area sheet; a tap
-        // that is not on an area closes an open sheet. A hold as long as the slot hold is no tap.
+        // a plain tap, unless it is on a catch pin within 8 mm (catches shown), which opens the catch
+        // sheet, or else on a fishing area (areas shown), which opens the area sheet; a tap that
+        // opens neither closes an open sheet. A hold as long as the slot hold is no tap.
         TapHandler {
             longPressThreshold: 0.6
             onTapped: (eventPoint) => {
                 const target = page.chart.targetAt(eventPoint.position, Units.mm(8))
                 if (target === undefined || target === null) {
+                    const pin = page.catchesOn ? page.chart.catchAt(eventPoint.position, Units.mm(8)) : ""
                     let area = ""
-                    if (page.areasTappable) {
+                    if (pin === "" && page.areasTappable) {
                         const c = page.chart.coordinateAt(eventPoint.position)
                         area = page.call.areaAt(c.lat, c.lon)
                     }
-                    if (area !== "") page.openArea(area)
+                    if (pin !== "") page.openCatch(pin)
+                    else if (area !== "") page.openArea(area)
                     else {
                         page.closeArea()
+                        page.closeCatch()
                         page.plainTap()
                     }
                 } else {
                     page.closeArea()
+                    page.closeCatch()
                 }
                 page.chart.selectAt(eventPoint.position, Units.mm(8))
             }
@@ -390,6 +435,7 @@ Item {
             Binding { when: slotView.slotId === "TL"; target: page; property: "tlBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BL"; target: page; property: "blTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
             Binding { when: slotView.slotId === "BL"; target: page; property: "blRight"; value: slotView.on ? slotView.x + slotView.width : cornerArea.x }
+            Binding { when: slotView.slotId === "TL"; target: page; property: "tlRight"; value: slotView.on ? slotView.x + slotView.width : cornerArea.x }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BR"; target: page; property: "brTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trLeft"; value: slotView.on ? slotView.x : cornerArea.x + cornerArea.width }
@@ -536,17 +582,61 @@ Item {
             text: page.callOn ? page.call.chip : ""
             alert: page.callOn && page.call.chipAlert
         }
+        // After a fish button tap: the logged time, or the alert look when nothing was logged.
+        CallChip {
+            objectName: "catchToast"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: page.catchToastText !== ""
+            text: page.catchToastText
+            alert: page.catchToastAlert
+        }
     }
 
-    // Left edge, mid-height: clear of the corner slots (top and bottom of the corner area), the
-    // zoom column (right) and the centre buttons.
-    BigButton {
-        objectName: "legendButton"
-        anchors { left: cornerArea.left; verticalCenter: cornerArea.verticalCenter }
-        // A legend with no rows would open a blank sheet; AIS rows show even without a pack.
-        visible: !page.editing && page.barShown && page.selectedSlot === "" && page.chart.legendCategories.some(c => c.rows.length > 0)
-        text: "Legend"
-        onClicked: legendSheet.visible = true
+    // Left edge, mirroring the zoom column: the fish button over Legend, in the gap between the TL
+    // and BL slots, or right of both corners when the gap is too small (a tall corner), at the gap's
+    // height inside the area. Clear of the zoom column (right) and the center buttons.
+    Column {
+        id: leftColumn
+        objectName: "leftColumn"
+        readonly property bool fitsGap: page.blTop - page.tlBottom >= height
+        x: fitsGap ? cornerArea.x : Math.max(page.tlRight, page.blRight) + page.margin
+        y: Math.max(cornerArea.y, Math.min(cornerArea.y + cornerArea.height - height,
+                                           page.tlBottom + (page.blTop - page.tlBottom - height) / 2))
+        spacing: Units.mm(1.5)
+        // Not tied to barShown: one tap at the helm with the tab bar hidden. Without a position it
+        // is grayed and says so (better no catch than a pin in the wrong place).
+        BigButton {
+            id: catchButton
+            objectName: "catchButton"
+            visible: page.catchesOn && !page.editing && page.selectedSlot === ""
+            enabled: !page.chart.noPosition
+            contentItem: Column {
+                spacing: Units.mm(0.5)
+                Icon {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Units.mm(7)
+                    height: width
+                    name: "fish"
+                    color: catchButton.enabled ? Theme.buttonText : Theme.disabledText
+                }
+                Label {
+                    objectName: "catchNoPosition"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !catchButton.enabled
+                    text: "No position"
+                    color: Theme.disabledText
+                    font.pixelSize: Units.mm(3)
+                }
+            }
+            onClicked: page.logCatch()
+        }
+        BigButton {
+            objectName: "legendButton"
+            // A legend with no rows would open a blank sheet; AIS rows show even without a pack.
+            visible: !page.editing && page.barShown && page.selectedSlot === "" && page.chart.legendCategories.some(c => c.rows.length > 0)
+            text: "Legend"
+            onClicked: legendSheet.visible = true
+        }
     }
 
     AisSheet {
@@ -570,6 +660,18 @@ Item {
         y: cornerArea.y - page.margin
         height: cornerArea.height + 2 * page.margin
         onClosed: page.closeArea()
+    }
+
+    CatchSheet {
+        id: catchSheet
+        // Where the area sheet goes: from the right, between the bars, at most half the chart wide.
+        log: page.catchLog
+        catchId: page.sheetCatch
+        width: areaSheet.width
+        x: areaSheet.x
+        y: areaSheet.y
+        height: areaSheet.height
+        onClosed: page.closeCatch()
     }
 
     LegendSheet {

@@ -19,6 +19,7 @@ ApplicationWindow {
     required property QtObject tracksController   // TracksController
     property QtObject call: null                  // FishingCall (null: no fishing call UI)
     property QtObject fetcher: null               // CallFetcher (null: no Fishing call block in Settings)
+    property QtObject catchLog: null              // CatchLog (null: no fish button, catch sheet or pin taps)
     // home, view (the shown view), tracks, settings or about
     property string page: "view"
     property bool legendOpen: false // dev option --sheet legend
@@ -211,6 +212,7 @@ ApplicationWindow {
                     draft: root.draft
                     settings: root.settings
                     call: root.call
+                    catchLog: root.catchLog
                     rightInset: tabBar.width
                     barInset: root.width - tabBar.x
                     barShown: tabBar.shown

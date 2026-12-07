@@ -40,6 +40,9 @@ TestCase {
         function zoomOut() {}
         function zoomBy(d) { zooms.push(d) }
         function recenter() { follow = true }
+        property string catchHit: ""   // what catchAt answers
+        property var catchAts: []      // catchAt calls: radius in px
+        function catchAt(p, r) { catchAts.push(r); return catchHit }
     }
     QtObject {
         id: paletteStub
@@ -111,6 +114,57 @@ TestCase {
             backToNows = 0
         }
     }
+    // The CatchLog surface the chart page reads (catch log Task 6): logCatch answers nextId and keeps
+    // a record for it; edits record [kind, id, value]; info answers {} for an unknown or removed id.
+    QtObject {
+        id: catchStub
+        readonly property var speciesList: ["Chinook", "Coho", "Chum", "Pink", "Sockeye", "Lingcod", "Halibut", "Other"]
+        property string nextId: "c1"
+        property int logs: 0           // logCatch calls
+        property var records: ({})     // id: { species, outcome }
+        property var edits: []
+        property var removed: []
+        signal catchesChanged()
+        function add(id) { records[id] = { species: "", outcome: "" } }
+        function logCatch() {
+            logs++
+            if (nextId !== "") add(nextId)
+            return nextId
+        }
+        function info(id) {
+            const r = records[id]
+            if (r === undefined) return ({})
+            return { id: id, title: "Catch at 2:20 PM", logged: "2:20 PM", position: "47 44.730 N, 122 26.376 W",
+                     area: "Jeff Head, east flank: Fish now", species: r.species, outcome: r.outcome }
+        }
+        function setSpecies(id, v) {
+            edits.push(["species", id, v])
+            if (v === "") return false
+            records[id].species = v
+            catchesChanged()
+            return true
+        }
+        function setOutcome(id, v) {
+            edits.push(["outcome", id, v])
+            records[id].outcome = v
+            catchesChanged()
+            return true
+        }
+        function remove(id) {
+            removed.push(id)
+            delete records[id]
+            catchesChanged()
+            return true
+        }
+        function newestId() { return "" }
+        function reset() {
+            nextId = "c1"
+            logs = 0
+            records = ({})
+            edits = []
+            removed = []
+        }
+    }
     Component { id: mainComp; Main {} }
     Component { id: splashComp; Splash {} }
 
@@ -125,7 +179,11 @@ TestCase {
         chartStub.callSelected = []
         chartStub.fishAvailable = true
         chartStub.aisSelection = ({})
+        chartStub.noPosition = false
+        chartStub.catchHit = ""
+        chartStub.catchAts = []
         callStub.reset()
+        catchStub.reset()
         Units.windowWidth = 1280
         Units.windowHeight = 800
         Units.diagonalIn = 10.1
@@ -133,9 +191,10 @@ TestCase {
 
     function cleanup() { Theme.palette = "day" }
 
-    function makeMain(w, h, call) {
+    function makeMain(w, h, call, catchLog) {
         const main = createTemporaryObject(mainComp, testCase, {
             width: w, height: h, call: call === undefined ? null : call,
+            catchLog: catchLog === undefined ? null : catchLog,
             chart: chartStub, chartMap: createTemporaryObject(mapStub, testCase), paletteController: paletteStub,
             settings: fixture.settings, vessel: fixture.vessel, appInfo: fixture.appInfo,
             views: fixture.views, draft: fixture.draft,
@@ -1284,9 +1343,9 @@ TestCase {
         verify(notice.visible)
     }
 
-    // The Fishing view (call on, bar at the bottom, tap mode) shown, with the call stub.
+    // The Fishing view (call on, bar at the bottom, tap mode) shown, with the call and catch stubs.
     function fishMain(w, h) {
-        const main = makeMain(w, h, callStub)
+        const main = makeMain(w, h, callStub, catchStub)
         mouseClick(item(main, "tab-view-shipped-fish"))
         compare(fixture.draft.id, "shipped-fish")
         verify(fixture.draft.call.on)
@@ -2263,5 +2322,304 @@ TestCase {
         const c = H.box(chip, page), a = H.box(item(main, "cornerArea"), page)
         verify(c.x >= a.x - 0.5 && c.x + c.w <= a.x + a.w + 0.5, "inside the chart area: " + JSON.stringify(c))
         for (const n of ["zoomInButton", "zoomOutButton"]) verify(!H.overlaps(chip, item(main, n), page), "clear of " + n)
+    }
+
+    // Catch log (spec 6.4): the fish button, the toast, the catch sheet and pin taps.
+    // The fish button, laid out (its column places it on the next polish, under Legend till then).
+    function fishButton(main) {
+        const b = item(main, "catchButton")
+        waitForRendering(item(main, "chartPage"))
+        return b
+    }
+    // The catch sheet open for c1 from a tap on the fish button.
+    function logOne(main) {
+        mouseClick(fishButton(main))
+        const sheet = item(main, "catchSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        return sheet
+    }
+    // `it` whole on the catch sheet's shown page.
+    function onShownPage(main, sheet, it) {
+        const shown = H.box(item(main, "catchPage"), sheet), r = H.box(it, sheet)
+        return it.visible && r.y >= shown.y - 0.5 && r.y + r.h <= shown.y + shown.h + 0.5
+    }
+    // Steps the catch sheet to the page that shows `name`, from the first, and clicks it.
+    function catchTap(main, name) {
+        const sheet = item(main, "catchSheet")
+        while (item(main, "catchPrev").visible && item(main, "catchPrev").enabled) mouseClick(item(main, "catchPrev"))
+        const it = item(main, name)
+        for (let i = 0; i < 10 && !onShownPage(main, sheet, it); ++i) {
+            verify(item(main, "catchNext").visible && item(main, "catchNext").enabled, name + " on no page")
+            mouseClick(item(main, "catchNext"))
+            waitForRendering(sheet)
+        }
+        verify(onShownPage(main, sheet, it), name + " shown")
+        mouseClick(it)
+    }
+
+    function test_fishButtonPlacement_data() { return H.sizes().slice(0, 2) }
+    function test_fishButtonPlacement(data) {
+        chartStub.follow = false
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        page.wakeChip() // as a touch does
+        waitForRendering(page)
+        const b = fishButton(main)
+        verify(b.visible)
+        verify(b.enabled)
+        verify(b.width >= Units.mm(12) - 0.5 && b.height >= Units.mm(12) - 0.5, "12 mm: " + b.width + "x" + b.height)
+        compare(H.findAll(b, it => it.name === "fish").length, 1, "the fish icon")
+        const c = H.box(b, page), a = H.box(item(main, "cornerArea"), page)
+        verify(c.x >= a.x - 0.5 && c.y >= a.y - 0.5 && c.x + c.w <= a.x + a.w + 0.5 && c.y + c.h <= a.y + a.h + 0.5,
+               "inside the corner area: " + JSON.stringify(c))
+        const others = H.findAll(page, it => it.objectName.startsWith("slot-") && it.visible)
+        verify(others.length > 0, "the view has slots")
+        for (const n of ["zoomInButton", "zoomOutButton", "legendButton", "recenterButton", "callClockButton",
+                         "callChip", "noPositionChip", "noFishChip"]) {
+            const it = item(main, n)
+            if (it.visible) others.push(it)
+        }
+        verify(others.some(it => it.objectName === "legendButton"), "Legend shows")
+        verify(others.some(it => it.objectName === "recenterButton"), "Recenter shows")
+        verify(others.some(it => it.objectName === "callChip"), "the chip shows")
+        for (const o of others)
+            verify(!H.overlaps(b, o, page), JSON.stringify(c) + " overlaps " + o.objectName + " " + JSON.stringify(H.box(o, page)))
+    }
+
+    function test_fishButtonHidden() {
+        const main = fishMain(1024, 600)
+        const b = fishButton(main)
+        verify(b.visible)
+        fixture.draft.setCall("catches", "hide")
+        verify(!b.visible, "Catches: Hide")
+        fixture.draft.setCall("catches", "show")
+        verify(b.visible)
+        fixture.draft.setCall("on", false)
+        verify(!b.visible, "the call off")
+        fixture.draft.setCall("on", true)
+        verify(b.visible)
+        main.hideDelayMs = 200
+        hideBarOn(main, "shipped-fish")
+        verify(b.visible, "one tap at the helm with the tab bar hidden")
+        main.hideDelayMs = 0
+        main.editView("shipped-fish", false)
+        verify(main.editing)
+        verify(!b.visible, "the editor open")
+    }
+
+    function test_fishButtonNoPosition() {
+        chartStub.noPosition = true
+        const main = fishMain(1024, 600)
+        const b = fishButton(main)
+        verify(b.visible)
+        verify(!b.enabled)
+        const label = item(main, "catchNoPosition")
+        verify(label.visible)
+        compare(label.text, "No position")
+        const l = H.box(label, b)
+        verify(l.x >= -0.5 && l.y >= -0.5 && l.x + l.w <= b.width + 0.5 && l.y + l.h <= b.height + 0.5, "inside the button")
+        mouseClick(b)
+        compare(catchStub.logs, 0)
+        verify(!item(main, "catchSheet").visible)
+        chartStub.noPosition = false
+        verify(b.enabled)
+        verify(!label.visible)
+    }
+
+    function test_fishTapLogsAndOpens() {
+        const main = fishMain(1024, 600)
+        const sheet = logOne(main)
+        compare(catchStub.logs, 1)
+        const toast = item(main, "catchToast")
+        verify(toast.visible)
+        compare(toast.text, "Catch logged 2:20 PM")
+        verify(!toast.alert)
+        compare(sheet.catchId, "c1")
+        compare(item(main, "catchTitle").text, "Catch at 2:20 PM")
+        compare(item(main, "catchArea").text, "Jeff Head, east flank: Fish now")
+        verify(item(main, "catchPosition").text !== "")
+        item(main, "chartPage").catchToastMs = 50
+        tryCompare(toast, "visible", false, 1000, "the toast hides")
+        verify(sheet.visible, "the sheet stays")
+    }
+
+    function test_fishTapFailure() {
+        catchStub.nextId = ""
+        const main = fishMain(1024, 600)
+        mouseClick(fishButton(main))
+        compare(catchStub.logs, 1)
+        const toast = item(main, "catchToast")
+        verify(toast.visible)
+        compare(toast.text, "Catch not logged")
+        verify(toast.alert, "the alert look")
+        verify(!item(main, "catchSheet").visible)
+    }
+
+    // A species can be changed but not cleared (spec 6.4): the chosen one does nothing on a second tap.
+    function test_speciesToggles() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        catchTap(main, "catchSpecies-Coho")
+        compare(catchStub.edits, [["species", "c1", "Coho"]])
+        verify(item(main, "catchSpecies-Coho").highlighted)
+        verify(!item(main, "catchSpecies-Chinook").highlighted)
+        catchTap(main, "catchSpecies-Coho")
+        compare(catchStub.edits, [["species", "c1", "Coho"]], "no second edit: a species is never cleared")
+        verify(item(main, "catchSpecies-Coho").highlighted)
+        catchTap(main, "catchSpecies-Chinook")
+        compare(catchStub.edits[1], ["species", "c1", "Chinook"], "changed")
+        verify(item(main, "catchSpecies-Chinook").highlighted)
+        verify(!item(main, "catchSpecies-Coho").highlighted)
+    }
+
+    function test_outcomeToggles() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        for (const v of ["retained", "released"]) {
+            catchStub.edits = []
+            const n = "catchOutcome-" + v
+            catchTap(main, n)
+            compare(catchStub.edits, [["outcome", "c1", v]])
+            verify(item(main, n).highlighted)
+            catchTap(main, n)
+            compare(catchStub.edits, [["outcome", "c1", v], ["outcome", "c1", ""]], "a second tap clears it")
+            verify(!item(main, n).highlighted)
+        }
+        compare(item(main, "catchOutcome-retained").text, "Retained")
+        compare(item(main, "catchOutcome-released").text, "Released")
+    }
+
+    function test_deleteConfirms() {
+        const main = fishMain(1024, 600)
+        const sheet = logOne(main)
+        const question = item(main, "catchDeleteQuestion")
+        verify(!question.visible)
+        catchTap(main, "catchDelete")
+        verify(question.visible)
+        compare(question.text, "Delete this catch?")
+        compare(item(main, "catchDeleteYes").text, "Delete")
+        compare(item(main, "catchDeleteNo").text, "Cancel")
+        catchTap(main, "catchDeleteNo")
+        compare(catchStub.removed, [])
+        verify(!question.visible)
+        verify(sheet.visible)
+        catchTap(main, "catchDelete")
+        catchTap(main, "catchDeleteYes")
+        compare(catchStub.removed, ["c1"])
+        verify(!sheet.visible)
+        compare(item(main, "chartPage").sheetCatch, "")
+    }
+
+    function test_doneKeepsCatch() {
+        const main = fishMain(1024, 600)
+        const sheet = logOne(main)
+        mouseClick(item(main, "catchDone"))
+        verify(!sheet.visible)
+        compare(catchStub.removed, [])
+        compare(catchStub.edits, [])
+    }
+
+    function test_pinTapOpensSheet() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        const sheet = item(main, "catchSheet")
+        catchStub.add("c7")
+        chartStub.catchHit = "c7"
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        compare(sheet.catchId, "c7")
+        compare(chartStub.catchAts, [Units.mm(8)])
+        compare(callStub.areaAts.length, 0, "no area check")
+        compare(plain.count, 0, "a pin hit is not a plain tap")
+        verify(!item(main, "areaSheet").visible)
+        item(main, "chartPage").closeCatch()
+        verify(!sheet.visible)
+        chartStub.target = { mmsi: 1 }
+        tapMap(main)
+        verify(!sheet.visible, "AIS first")
+        compare(chartStub.catchAts.length, 1)
+    }
+
+    function test_pinsHiddenNoPinTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("catches", "hide")
+        const plain = plainSpy(main)
+        catchStub.add("c7")
+        chartStub.catchHit = "c7"
+        tapMap(main)
+        compare(chartStub.catchAts.length, 0)
+        compare(plain.count, 1)
+        verify(!item(main, "catchSheet").visible)
+    }
+
+    function test_oneSheetAtATime() {
+        const main = fishMain(1024, 600)
+        const area = item(main, "areaSheet"), sheet = item(main, "catchSheet")
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(area.visible)
+        catchStub.add("c7")
+        chartStub.catchHit = "c7"
+        tapMap(main)
+        verify(!area.visible, "the pin closes the area sheet")
+        verify(sheet.visible)
+        chartStub.catchHit = ""
+        tapMap(main)
+        verify(area.visible)
+        verify(!sheet.visible, "the area closes the catch sheet")
+        callStub.areaHit = ""
+        chartStub.catchHit = "c7"
+        tapMap(main)
+        verify(sheet.visible)
+        chartStub.catchHit = ""
+        tapMap(main)
+        verify(!sheet.visible, "a tap that opens nothing closes it")
+        verify(!area.visible)
+        // Catches going off closes it.
+        chartStub.catchHit = "c7"
+        tapMap(main)
+        verify(sheet.visible)
+        fixture.draft.setCall("catches", "hide")
+        verify(!sheet.visible)
+    }
+
+    // The sheet a deleted catch would show closes itself.
+    function test_catchSheetClosesOnRemoval() {
+        const main = fishMain(1024, 600)
+        const sheet = logOne(main)
+        catchStub.remove("c1")
+        verify(!sheet.visible)
+        compare(item(main, "chartPage").sheetCatch, "")
+    }
+
+    // The day bar open and Top and Bottom slot bars on leave a short sheet: its rows go on pages.
+    function test_catchSheetPages1024() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const page = item(main, "chartPage")
+        const sheet = logOne(main)
+        verify(sheet.pageCount > 1, "the case: more than one page")
+        const b = H.box(sheet, page)
+        verify(b.x >= -0.5 && b.y >= -0.5 && b.x + b.w <= page.width - item(main, "tabBar").width + 0.5
+               && b.y + b.h <= page.height + 0.5, "inside the page: " + JSON.stringify(b))
+        H.checkBigButtons(testCase, Units, sheet)
+        const names = catchStub.speciesList.map(s => "catchSpecies-" + s)
+                      .concat(["catchOutcome-retained", "catchOutcome-released", "catchDelete"])
+        const seen = {}
+        while (item(main, "catchPrev").visible && item(main, "catchPrev").enabled) mouseClick(item(main, "catchPrev"))
+        for (let i = 0; i < 10; ++i) {
+            waitForRendering(sheet)
+            for (const n of names) if (onShownPage(main, sheet, item(main, n))) seen[n] = true
+            const done = H.box(item(main, "catchDone"), sheet)
+            verify(item(main, "catchDone").visible && done.y + done.h <= sheet.height + 0.5, "Done inside the sheet")
+            const next = item(main, "catchNext")
+            if (!next.visible || !next.enabled) break
+            mouseClick(next)
+        }
+        for (const n of names) verify(seen[n], n + " on a page")
     }
 }
