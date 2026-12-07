@@ -1421,6 +1421,68 @@ TestCase {
         verify(chartStub.follow, "the drag did not pan the map")
     }
 
+    // An empty mark for every step outside the call and none inside it (the stub: steps 4 to 52 of 0 to 64).
+    function test_barEmptyMarks() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const bar = item(main, "dayBar")
+        compare(H.findAll(bar, it => it.objectName === "dayBarEmpty" && it.visible).length, 16)
+    }
+
+    // The count bars: green by day; at night dimmed, red or hidden by the view's night setting; none
+    // with counts off.
+    function test_barCountsAndNight() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const bar = item(main, "dayBar")
+        const shown = () => H.findAll(bar, it => it.objectName === "dayBarCount" && it.visible)
+        let n = 0
+        for (let i = 4; i <= 52; ++i) if (i % 7 > 0) ++n // the stub's in-call steps with a count
+        compare(shown().length, n)
+        for (const b of shown()) verify(Qt.colorEqual(b.color, "#35d07f") && b.opacity === 1, "day: green")
+        Theme.palette = "night"
+        for (const b of shown()) verify(Qt.colorEqual(b.color, "#35d07f") && Math.abs(b.opacity - 0.45) < 0.001, "dim")
+        fixture.draft.setCall("night", "red")
+        compare(shown().length, n)
+        for (const b of shown()) verify(Qt.colorEqual(b.color, "#c00000") && b.opacity === 1, "red strength")
+        fixture.draft.setCall("night", "hide")
+        compare(shown().length, 0, "hidden at night")
+        verify(bar.visible, "the bar itself stays")
+        Theme.palette = "day"
+        compare(shown().length, n, "hide applies at night only")
+        fixture.draft.setCall("barCounts", "off")
+        compare(shown().length, 0, "counts off")
+        compare(H.findAll(bar, it => it.objectName === "dayBarEmpty" && it.visible).length, 16, "empty marks stay")
+    }
+
+    // A top bar puts the scrub row under it, on the chart side, and under a top-center chip.
+    function test_scrubTop() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("bar", "top")
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setCall("chip", "stale")
+        const bar = item(main, "dayBar")
+        bar.scrubHideAfterMs = 60000
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const chip = item(main, "callChip")
+        verify(!chip.visible)
+        const page = item(main, "chartPage")
+        for (const n of ["scrubBack", "scrubNow", "scrubForward"]) {
+            const b = item(main, n)
+            verify(b.visible, n)
+            verify(ys(b, main).top >= ys(bar, main).bottom - 0.5, n + " below a top bar")
+            verify(ys(b, main).top >= ys(item(main, "cornerArea"), main).top - 0.5, n + " on the chart side")
+        }
+        callStub.chip = "Call from 6:12 AM is old"
+        callStub.chipAlert = true
+        verify(chip.visible)
+        for (const n of ["scrubBack", "scrubNow", "scrubForward"]) // the chips column lays out on the next polish
+            tryVerify(() => ys(item(main, n), main).top >= ys(chip, main).bottom - 0.5, 1000, n + " below the chip")
+    }
+
     function test_chipShown() {
         const main = fishMain(1024, 600)
         const chip = item(main, "callChip")

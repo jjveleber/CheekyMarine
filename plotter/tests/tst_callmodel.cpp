@@ -41,6 +41,13 @@ CallArea south()
 class TstCallModel : public QObject {
     Q_OBJECT
 private slots:
+    // One knot factor for the sheet and the Bottom speed field.
+    void fromKnots()
+    {
+        QCOMPARE(::fromKnots(10, SpeedUnit::Knots), 10.0);
+        QVERIFY(qFuzzyCompare(::fromKnots(10, SpeedUnit::Kmh), 18.52));
+        QVERIFY(qFuzzyCompare(::fromKnots(10, SpeedUnit::Mph), 18520.0 / 1609.344));
+    }
     void areaAtBestFishRun()
     {
         const auto times = makeTimes();

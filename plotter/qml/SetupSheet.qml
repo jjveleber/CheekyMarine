@@ -168,7 +168,7 @@ Item {
                 }
 
                 // Fishing call (spec 6.1): one row of buttons per setting, for a chart view only. With
-                // On off the other rows are greyed and keep their values.
+                // On off the other rows are grayed and keep their values.
                 Heading {
                     objectName: "call-heading"
                     visible: sheet.draft.chart !== "none"

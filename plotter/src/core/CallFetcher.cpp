@@ -6,6 +6,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSet>
+#include <expected>
 #include <utility>
 
 namespace {
@@ -39,8 +40,8 @@ bool isOffline(QNetworkReply::NetworkError e)
 bool ok(const HttpGetter::Reply& r) { return r.error.isEmpty() && r.status != 0; }
 }
 
-QtHttpGetter::QtHttpGetter() : m_nam(new QNetworkAccessManager) {}
-QtHttpGetter::~QtHttpGetter() { delete m_nam; }
+QtHttpGetter::QtHttpGetter() : m_nam(std::make_unique<QNetworkAccessManager>()) {}
+QtHttpGetter::~QtHttpGetter() = default;
 
 void QtHttpGetter::get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done)
 {
@@ -93,6 +94,8 @@ void CallFetcher::updateNow()
     const CallStore::Meta m = m_store.meta();
     if (!m.etag.isEmpty() && m_store.state())
         h.insert("If-None-Match", m.etag.toUtf8());
+    // `this` in the callbacks: main.cpp declares the getter before the fetcher, so the getter and its
+    // pending replies go right after the fetcher, with no event loop between, and no reply reaches it.
     m_http.get(withPath(m_base, QStringLiteral("/api/onwater/state")), h, [this](HttpGetter::Reply r) { onState(r); });
 }
 

@@ -684,27 +684,31 @@ void ChartController::applyCamera() {
 
 namespace {
 // Fill and outline color of the call areas at `step` (spec 6.4): the score ramp, or at night with
-// the red setting the red strength, both grey where the step has no score or is past the feature's
-// scores; plain grey for no call.
+// the red setting the red strength, both gray where the step has no score or is past the feature's
+// scores; plain gray for no call.
 QJsonValue callColor(int step, bool night, const QString& nightMode) {
-    const QString grey = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
-    if (step < 0) return grey;
+    const QString gray = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
+    if (step < 0) return gray;
     const QJsonArray s{"at", step, QJsonArray{"get", "s"}};
     const QJsonArray color = night && nightMode == QLatin1String("red")
         ? QJsonArray{"rgba", 255, QJsonArray{"*", 40, s}, 0, QJsonArray{"+", 0.12, QJsonArray{"*", 0.6, s}}}
         : QJsonArray{"interpolate", QJsonArray{"linear"}, s, 0, "#5b6b7b", 0.1, "#f08c3c", 0.25, "#f0c34c",
                      0.5, "#a8d94c", 0.75, "#35d07f", 1, "#5effa8"};
-    // A step past the end of a feature's scores would make "at" fail and MapLibre fill black: grey instead.
-    return QJsonArray{"case", QJsonArray{">=", step, QJsonArray{"length", QJsonArray{"get", "s"}}}, grey,
-                      QJsonArray{"<", s, 0}, grey, color};
+    // A step past the end of a feature's scores would make "at" fail and MapLibre fill black: gray instead.
+    return QJsonArray{"case", QJsonArray{">=", step, QJsonArray{"length", QJsonArray{"get", "s"}}}, gray,
+                      QJsonArray{"<", s, 0}, gray, color};
 }
 } // namespace
+
+QString ChartController::callNightMode() const {
+    return m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString();
+}
 
 // The three call layers as they should be now (palette, view call settings, step, selection).
 QList<QJsonObject> ChartController::callLayers() const {
     const bool night = m_palette == QLatin1String("night");
     const QString fill = m_callStyle.value(QStringLiteral("fill"), QStringLiteral("medium")).toString();
-    const QString nightMode = m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString();
+    const QString nightMode = callNightMode();
     const bool visible = m_callStyle.value(QStringLiteral("on")).toBool()
                          && m_callStyle.value(QStringLiteral("areas")).toString() != QLatin1String("hide")
                          && !(night && nightMode == QLatin1String("hide"));
@@ -762,8 +766,7 @@ void ChartController::setCallStep(int step) {
     if (step == m_callStep) return; // every minute tick and vessel-driven change asks again
     m_callStep = step;
     if (!m_ready || !m_callAreas) return;
-    const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"),
-                                       m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString());
+    const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"), callNightMode());
     m_map.setPaintProperty(OverlayIds::kCallFillLayer, QStringLiteral("fill-color"), color);
     m_map.setPaintProperty(OverlayIds::kCallLineLayer, QStringLiteral("line-color"), color);
 }

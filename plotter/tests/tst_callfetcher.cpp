@@ -184,7 +184,7 @@ private slots:
         QVERIFY(http.sent[3].url.path().endsWith(QLatin1String("onwater_areas.json")));
         http.answer(200, areas, {{"last-modified", "Tue, 02 Dec 2026 00:00:00 GMT"}});
         QCOMPARE(store.areas().value(), areas);
-        QVERIFY(changed.count() >= 1);
+        QCOMPARE(changed.count(), 1);
     }
     void areasDailyWithIfModifiedSince()
     {
@@ -282,8 +282,56 @@ private slots:
             QCOMPARE(changed.count(), 1);
         }
     }
-    // The daily areas check failing does not drop a new state whose ids the cached areas all have.
+    // The daily areas check failing (no network, or a page that is not an areas file) does not drop a
+    // new state whose ids the cached areas all have.
     void newStateKeptWhenDailyAreasFail()
+    {
+        for (const bool html : {false, true}) {
+            QTemporaryDir tmp;
+            CallStore store(tmp.path());
+            FakeHttp http;
+            CallFetcher f(http, store, [&] { return clock; });
+            f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+            firstCheck(http, f);
+            clock = clock.addSecs(25 * 3600);
+            QByteArray next = state;
+            next.replace("2026-10-25T22:39:13", "2026-10-25T23:39:13");
+            QSignalSpy changed(&f, &CallFetcher::callChanged);
+            f.updateNow();
+            http.answer(200, next, {{"etag", "\"e2\""}});
+            if (html) http.answer(200, "<html>oops</html>");
+            else http.answer(0, {}, {}, QStringLiteral("Host not found"), true);
+            QCOMPARE(store.state().value(), next);
+            QCOMPARE(store.meta().etag, QStringLiteral("\"e2\""));
+            QCOMPARE(store.areas().value(), areas);
+            QCOMPARE(changed.count(), 1);
+            QCOMPARE(f.lastResult(), html ? QStringLiteral("wa-creel sent a call the plotter could not read")
+                                          : QStringLiteral("Could not reach wa-creel"));
+        }
+    }
+    // A state 304 with no areas file still fetches the areas, without If-Modified-Since.
+    void notModifiedFetchesMissingAreas()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        QVERIFY(store.saveState(state, QStringLiteral("\"e1\"")));
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        QSignalSpy changed(&f, &CallFetcher::callChanged);
+        f.updateNow();
+        QCOMPARE(http.sent[0].headers.value("If-None-Match"), QByteArray("\"e1\""));
+        http.answer(304, {});
+        QCOMPARE(http.sent.size(), size_t(2));
+        QVERIFY(http.sent[1].url.path().endsWith(QLatin1String("onwater_areas.json")));
+        QVERIFY(!http.sent[1].headers.contains("If-Modified-Since"));
+        http.answer(200, areas, {{"last-modified", "Mon, 01 Dec 2026 00:00:00 GMT"}});
+        QCOMPARE(store.areas().value(), areas);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(f.lastResult(), QStringLiteral("No change"));
+    }
+    // A 500 for the state, or for the areas a new state needs, keeps the cached call.
+    void serverErrorKeepsOld()
     {
         QTemporaryDir tmp;
         CallStore store(tmp.path());
@@ -291,17 +339,23 @@ private slots:
         CallFetcher f(http, store, [&] { return clock; });
         f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
         firstCheck(http, f);
-        clock = clock.addSecs(25 * 3600);
-        QByteArray next = state;
-        next.replace("2026-10-25T22:39:13", "2026-10-25T23:39:13");
         QSignalSpy changed(&f, &CallFetcher::callChanged);
         f.updateNow();
-        http.answer(200, next, {{"etag", "\"e2\""}});
-        http.answer(0, {}, {}, QStringLiteral("Host not found"), true);
-        QCOMPARE(store.state().value(), next);
-        QCOMPARE(store.meta().etag, QStringLiteral("\"e2\""));
-        QCOMPARE(changed.count(), 1);
+        http.answer(500, "<html>error</html>");
+        QCOMPARE(http.sent.size(), size_t(3));
         QCOMPARE(f.lastResult(), QStringLiteral("Could not reach wa-creel"));
+        QCOMPARE(store.state().value(), state);
+        QCOMPARE(store.meta().etag, QStringLiteral("\"e1\""));
+
+        QByteArray rebuilt = state;
+        rebuilt.replace("47.7675_122.4608", "9.9_9.9");
+        f.updateNow();
+        http.answer(200, rebuilt, {{"etag", "\"e2\""}});
+        http.answer(500, {});
+        QCOMPARE(f.lastResult(), QStringLiteral("Could not reach wa-creel"));
+        QCOMPARE(store.state().value(), state);
+        QCOMPARE(store.areas().value(), areas);
+        QCOMPARE(changed.count(), 0);
     }
     // A check that needs no areas does not read the areas file again: the ids were kept when it was
     // saved (a file changed behind the store is not seen until the next save).

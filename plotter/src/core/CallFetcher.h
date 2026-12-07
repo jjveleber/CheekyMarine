@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class CallStore;
@@ -27,7 +28,7 @@ public:
     virtual void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) = 0;
 };
 
-// Qt does not set Accept-Encoding off, so it adds gzip and inflates the body itself.
+// The request sets no Accept-Encoding, so Qt asks for gzip and inflates the body itself.
 class QtHttpGetter : public HttpGetter {
 public:
     QtHttpGetter();
@@ -35,10 +36,11 @@ public:
     void get(const QUrl& url, const QHash<QByteArray, QByteArray>& headers, std::function<void(Reply)> done) override;
 
 private:
-    QNetworkAccessManager* m_nam;
+    std::unique_ptr<QNetworkAccessManager> m_nam;
 };
 
-// Keeps the CallStore current from wa-creel (spec 6.2): state first, areas when missing, unknown ids or a day old.
+// Keeps the CallStore current from wa-creel (spec 6.2): the state first, then the areas when they are
+// missing, a day old or lack an id the state names. A new state is saved once its areas step is done.
 class CallFetcher : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString lastResult READ lastResult NOTIFY lastResultChanged)

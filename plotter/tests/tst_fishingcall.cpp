@@ -273,6 +273,50 @@ private slots:
         QCOMPARE(s.call->areaAt(47.05, -122.95), QString());
         QCOMPARE(s.call->areaAt(48.05, -122.95), QStringLiteral("sq"));
     }
+    // A chosen time that moves the fields (bar open) keeps the vessel's change check current: the
+    // next update at the same place does not signal again.
+    void fieldsKeyFollowsChosen()
+    {
+        Rig r;
+        const CallArea ne = r.area(kNorthEast);
+        r.at(ne.centroid.lat, ne.centroid.lon);
+        const QString before = r.call->fieldValue(Field::BottomSpeed);
+        r.call->setBarOpen(true);
+        r.call->choose(r.state().times[40].toMSecsSinceEpoch());
+        QVERIFY(r.call->fieldValue(Field::BottomSpeed) != before);
+        QSignalSpy spy(r.call.get(), &FishingCall::timeChanged);
+        r.at(ne.centroid.lat + 0.00001, ne.centroid.lon);
+        QCOMPARE(spy.count(), 0);
+    }
+    // An area with no side shows its name in the Area slot and the nearest line.
+    void emptySideShowsName()
+    {
+        QJsonObject f = square(QStringLiteral("sq"), QString(), 47.0, -123.0, 47.01, -122.99);
+        QJsonObject p = f.value(QStringLiteral("properties")).toObject();
+        p.insert(QStringLiteral("name"), QStringLiteral("Jeff Head"));
+        f.insert(QStringLiteral("properties"), p);
+        Rig s{QByteArray(), toJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("FeatureCollection")},
+                                               {QStringLiteral("features"), QJsonArray{f}}})};
+        s.at(47.005, -122.995);
+        QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("Jeff Head"));
+        s.at(47.005, -122.98); // east of the ring, 0.6 nm from its centroid
+        QCOMPARE(s.call->fieldUnit(Field::Area), QStringLiteral("Nearest: Jeff Head, 0.6 nm"));
+    }
+    // The map's box from its four corners (main.cpp feeds it to setVisibleBounds): a rotated view's
+    // box holds every corner, so no area in view is missed.
+    void viewBoxFromCorners()
+    {
+        // 45 degrees: each px is 0.0001 degree along both axes.
+        const auto rotated = [](QPointF p) { return LatLon{47.70 - (p.x() + p.y()) * 0.0001, -122.45 + (p.x() - p.y()) * 0.0001}; };
+        QVERIFY(!viewBox(0, 300, rotated));
+        QVERIFY(!viewBox(500, 0.5, rotated));
+        const auto b = viewBox(500, 300, rotated);
+        QVERIFY(b);
+        QVERIFY(qFuzzyCompare(b->south, 47.62));
+        QVERIFY(qFuzzyCompare(b->north, 47.70));
+        QVERIFY(qFuzzyCompare(b->west, -122.48));
+        QVERIFY(qFuzzyCompare(b->east, -122.40));
+    }
     void vesselMoveSignalsOnFieldChange()
     {
         Rig r;
@@ -310,7 +354,7 @@ private slots:
             if (k >= 0) QCOMPARE(m.value(QStringLiteral("count")).toInt(), fishCounts(known, k, k).at(0));
         }
     }
-    void missingSeriesGrey()
+    void missingSeriesGray()
     {
         Rig r;
         const QJsonArray s = r.feature(kLone)[QStringLiteral("properties")][QStringLiteral("s")].toArray();

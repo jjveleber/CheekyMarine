@@ -128,7 +128,7 @@ public:
     // Fishing call areas (spec 6.4): FishingCall::areasGeoJson(). Drawn from the first call on, kept and
     // re-added after every style load, below the style's seabed-cmecs layer.
     void setCallAreas(const QJsonObject& featureCollection);
-    // The chosen step (FishingCall::step); -1 = no call for that time, the areas are grey. Only the fill
+    // The chosen step (FishingCall::step); -1 = no call for that time, the areas are gray. Only the fill
     // and line colors change.
     Q_INVOKABLE void setCallStep(int step);
     // The view's call map (on, areas, fill, night, ...). on=false or areas=hide hides the layers; kept
@@ -162,6 +162,7 @@ private:
     void refreshSelection();
     void applyCamera();
     QList<QJsonObject> callLayers() const;
+    QString callNightMode() const; // the view's call night setting, "dim" until one is set
     void addCallLayers();
     void applyCallStyle();
     void updateNotice();
