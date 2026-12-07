@@ -1801,6 +1801,41 @@ private slots:
         QCOMPARE(r.sync->value("clearedBefore"), QString());
         QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
     }
+    void switchDropsOwnPhotoFields()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        Catch b = mk("boatp", 100);
+        b.hasPhoto = true;
+        b.photoVersion = "v9";
+        b.photoRemoved = "v3";
+        r.catches->save(b);
+        r.sync->markCatchSynced("boatp", 100);
+        r.sync->setValue("uid", "uid-old");
+        r.sync->setValue("photoTries:phone9:v1", "5");
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.write("boatp", "v9", kJpeg));
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.expect("POST", kBase + ":commit", reply(200));
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        signIn(*s, acc);
+        const Catch after = *r.catches->get("boatp");
+        QVERIFY(!after.hasPhoto);
+        QCOMPARE(after.photoVersion, QString());
+        QCOMPARE(after.photoRemoved, QString());
+        QVERIFY(!p.has("boatp", "v9"));
+        QCOMPARE(r.sync->value("photoTries:phone9:v1"), QString());
+        const auto cs = commits(http);
+        QCOMPARE(cs.size(), 1);
+        const QJsonObject f = cs[0]["writes"].toArray()[0].toObject()["update"].toObject()["fields"].toObject();
+        QVERIFY(f["photoVersion"].toObject().contains("nullValue"));
+        QVERIFY(f["photoRemoved"].toObject().contains("nullValue"));
+        QVERIFY(!f.contains("photoVersion") || !f["photoVersion"].toObject().contains("stringValue"));
+    }
     void pendingForSignOutCounts()
     {
         Rig r;

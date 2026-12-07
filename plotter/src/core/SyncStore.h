@@ -40,6 +40,9 @@ public:
     bool deleteCatchesNotFrom(const QString& deviceId);
     // Account switch: ids of the catches deleteCatchesNotFrom(deviceId) removes, plus any catch with a photo version.
     QStringList catchIdsToReset(const QString& deviceId);
+    // Account switch: the remaining (boat) catches lose has_photo, photo_version and photo_removed, and every
+    // photoTries:* key goes, in one transaction. Repeating it changes nothing.
+    bool clearPhotoOfOwn(const QString& deviceId);
     // Account switch: every catch and every track becomes unsent.
     bool markAllUnsent();
     // Every row pendingCatches() returns (any device) plus track points not yet uploaded (the tracks

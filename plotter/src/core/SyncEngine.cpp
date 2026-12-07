@@ -95,6 +95,7 @@ void SyncEngine::switchAccountIfNeeded(const QString& uid)
         for (const QString& id : m_sync.catchIdsToReset(m_settings.deviceId()))
             m_photos.removeCatch(id);
         m_sync.deleteCatchesNotFrom(m_settings.deviceId());
+        m_sync.clearPhotoOfOwn(m_settings.deviceId()); // after the files are gone, before the unsent marks
         m_sync.clearRemote();
         m_sync.markAllUnsent();
         m_sync.setValue(QStringLiteral("lastCatchPull"), QStringLiteral(""));

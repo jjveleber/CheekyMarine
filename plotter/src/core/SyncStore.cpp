@@ -131,6 +131,19 @@ QStringList SyncStore::catchIdsToReset(const QString& deviceId)
     return ids;
 }
 
+bool SyncStore::clearPhotoOfOwn(const QString& deviceId)
+{
+    QSqlDatabase db = m_store.db();
+    if (!db.transaction()) return false;
+    if (!run(QStringLiteral("UPDATE catches SET has_photo = 0, photo_version = NULL, photo_removed = NULL "
+                            "WHERE device_id = ?"), {deviceId})
+        || !run(QStringLiteral("DELETE FROM sync_state WHERE key LIKE 'photoTries:%'"), {})) {
+        db.rollback();
+        return false;
+    }
+    return db.commit();
+}
+
 bool SyncStore::markAllUnsent()
 {
     QSqlDatabase db = m_store.db();
