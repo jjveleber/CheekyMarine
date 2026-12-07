@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QVariantMap>
 
+class FishingCall;
 class Settings;
 class VesselModel;
 
@@ -21,6 +22,9 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
     void setSlotList(const QList<ViewSlot>& slotList);
+    // Area, Call and Bottom speed rows read from `call` (may be null) and refresh on its changed and
+    // timeChanged. The call must outlive the model or be set to null first.
+    void setFishingCall(FishingCall* call);
 
 private:
     QVariantList fieldChoicesList() const { return fieldChoices(); }
@@ -28,6 +32,7 @@ private:
     VesselModel& m_vessel;
     Settings& m_settings;
     QList<ViewSlot> m_slots;
+    FishingCall* m_call = nullptr;
 };
 
 // The cells of a ViewDraft, one row per cell of its layout. `formatted` and `unit` as DraftSlotsModel.
@@ -45,7 +50,7 @@ public:
     void setFields(const QList<Field>& fields);
 
 private:
-    QVariantList fieldChoicesList() const { return fieldChoices(); }
+    QVariantList fieldChoicesList() const { return fieldChoices(false); }
 
     VesselModel& m_vessel;
     Settings& m_settings;
@@ -63,6 +68,7 @@ class ViewDraft : public QObject {
     Q_PROPERTY(QString chart READ chart WRITE setChart NOTIFY chartChanged)
     Q_PROPERTY(QString layout READ layout WRITE setLayout NOTIFY layoutChanged)
     Q_PROPERTY(bool favorite READ favorite WRITE setFavorite NOTIFY favoriteChanged)
+    Q_PROPERTY(QVariantMap call READ call NOTIFY callChanged)
     Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
     Q_PROPERTY(QObject* slots READ slotsModel CONSTANT)
     Q_PROPERTY(QObject* cells READ cellsModel CONSTANT)
@@ -87,6 +93,7 @@ public:
     void setLayout(const QString& key);
     bool favorite() const { return m_view.favorite; }
     void setFavorite(bool on);
+    QVariantMap call() const;
     bool dirty() const { return m_dirty; }
     QObject* slotsModel() const { return m_slotsModel; }
     QObject* cellsModel() const { return m_cellsModel; }
@@ -99,7 +106,12 @@ public:
     // Unknown slot id or field: logged and ignored. sizeMm is rounded to 0.1 and floored at kMinSizeMm.
     Q_INVOKABLE void setSlot(const QString& slotId, bool on, const QString& field, double sizeMm);
     // Index outside the layout's cells or unknown field: logged and ignored.
+    // Unknown key or value: logged and ignored.
+    Q_INVOKABLE void setCall(const QString& key, const QVariant& value);
+    // Cells never take Area, Call or Bottom speed: logged and ignored.
     Q_INVOKABLE void setCellField(int index, const QString& field);
+    // Slot rows of the call fields read from `call`; see DraftSlotsModel::setFishingCall.
+    void setFishingCall(FishingCall* call) { m_slotsModel->setFishingCall(call); }
 
 signals:
     void idChanged();
@@ -109,6 +121,7 @@ signals:
     void chartChanged();
     void layoutChanged();
     void favoriteChanged();
+    void callChanged();
     void dirtyChanged();
 
 private:

@@ -413,7 +413,7 @@ private slots:
         QCOMPARE(l.size(), 2);
         QCOMPARE(l[0].id, b);
         QCOMPARE(l[1].id, a);
-        QCOMPARE(l[0].name, QDateTime::fromSecsSinceEpoch(qint64(t2)).toString("yyyy-MM-dd HH:mm"));
+        QCOMPARE(l[0].name, QLocale::c().toString(QDateTime::fromSecsSinceEpoch(qint64(t2)), "yyyy-MM-dd h:mm AP"));
         QVERIFY(l[0].visible);
     }
     void appendKeepsOptionalValuesNull() {

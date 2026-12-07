@@ -9,7 +9,8 @@
 
 // The bundled Tabler icons (icons/tabler/*.svg) for QML. source() tints an icon by replacing
 // currentColor and hands it to Image as a data URL, so Image needs no file access and the colour
-// follows the Theme palette (red at night).
+// follows the Theme palette (red at night). names() are the view icons; uiNames() are drawn by the
+// UI only (the day bar's clock and now buttons) and are not offered as view icons.
 class IconsQml : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Icons)
@@ -19,10 +20,11 @@ public:
     using QObject::QObject;
 
     Q_INVOKABLE QStringList names() const { return iconNames(); }
+    Q_INVOKABLE QStringList uiNames() const { return {QStringLiteral("clock"), QStringLiteral("history")}; }
 
     Q_INVOKABLE QUrl source(const QString& name, const QColor& color) const {
         if (name.isEmpty()) return {};  // an Icon before its name is set
-        if (!iconNames().contains(name)) {
+        if (!iconNames().contains(name) && !uiNames().contains(name)) {
             qWarning() << "Icons: unknown icon" << name;
             return {};
         }

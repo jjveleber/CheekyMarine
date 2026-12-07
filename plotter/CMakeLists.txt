@@ -52,7 +52,13 @@ add_library(plottercore STATIC
     src/core/Tracks.cpp
     src/core/SignalBridge.cpp
     src/core/SpriteSheet.cpp
-    src/core/Legend.cpp)
+    src/core/Legend.cpp
+    src/core/CallData.cpp
+    src/core/CallModel.cpp
+    src/core/CallDay.cpp
+    src/core/CallStore.cpp
+    src/core/CallFetcher.cpp
+    src/core/FishingCall.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
@@ -104,6 +110,12 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_signalbridge tests/tst_signalbridge.cpp)
     plotter_add_test(tst_spritesheet tests/tst_spritesheet.cpp)
     plotter_add_test(tst_legend tests/tst_legend.cpp)
+    plotter_add_test(tst_calldata tests/tst_calldata.cpp)
+    plotter_add_test(tst_callmodel tests/tst_callmodel.cpp)
+    plotter_add_test(tst_callday tests/tst_callday.cpp)
+    plotter_add_test(tst_callstore tests/tst_callstore.cpp)
+    plotter_add_test(tst_callfetcher tests/tst_callfetcher.cpp)
+    plotter_add_test(tst_fishingcall tests/tst_fishingcall.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
@@ -124,13 +136,14 @@ qt_add_qml_module(plotterqml
         qml/NoDataBanner.qml qml/RecoveryScreen.qml qml/SettingsPage.qml qml/StepperRow.qml qml/TrackColorSheet.qml qml/LockOverlay.qml qml/TracksPage.qml qml/LegendSheet.qml qml/AisSheet.qml
         qml/HomePage.qml qml/ViewTile.qml qml/ViewThumb.qml qml/TileMenu.qml
         qml/ViewEditor.qml qml/SlotSheet.qml qml/CellSheet.qml qml/Keyboard.qml
-        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml
+        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml
     SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h
     RESOURCES fonts/NotoSans-Regular.ttf fonts/NotoSans-Bold.ttf assets/CheekyMarine-logo.jpg
         icons/tabler/anchor.svg icons/tabler/fish.svg icons/tabler/hash.svg icons/tabler/sailboat.svg
         icons/tabler/ship.svg icons/tabler/lifebuoy.svg icons/tabler/map.svg icons/tabler/compass.svg
         icons/tabler/gauge.svg icons/tabler/sun.svg icons/tabler/moon.svg icons/tabler/ripple.svg
-        icons/tabler/flag.svg icons/tabler/star.svg icons/tabler/settings.svg icons/tabler/home.svg)
+        icons/tabler/flag.svg icons/tabler/star.svg icons/tabler/settings.svg icons/tabler/home.svg
+        icons/tabler/clock.svg icons/tabler/history.svg)
 target_link_libraries(plotterqml PRIVATE plottercore Qt6::Quick Qt6::QuickControls2)
 # The generated type registration includes PanelMath.h, IconsQml.h and LayoutsQml.h by their bare names.
 target_include_directories(plotterqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)

@@ -167,6 +167,58 @@ Item {
                     onClicked: sheet.openGallery()
                 }
 
+                // Fishing call (spec 6.1): one row of buttons per setting, for a chart view only. With
+                // On off the other rows are greyed and keep their values.
+                Heading {
+                    objectName: "call-heading"
+                    visible: sheet.draft.chart !== "none"
+                    text: "Fishing call"
+                }
+                Repeater {
+                    model: [
+                        ["on", "", [["true", "On"], ["false", "Off"]]],
+                        ["areas", "Areas", [["show", "Show"], ["hide", "Hide"]]],
+                        ["fill", "Area fill", [["light", "Light"], ["medium", "Medium"], ["strong", "Strong"]]],
+                        ["night", "Night colors", [["dim", "Real colors dimmed"], ["red", "Red strength"], ["hide", "Hide"]]],
+                        ["bar", "Bar position", [["bottom", "Bottom"], ["top", "Top"]]],
+                        ["barMode", "Bar shows", [["tap", "When tapped"], ["always", "Always"]]],
+                        ["barCounts", "Counts on the bar", [["on", "On"], ["off", "Off"]]],
+                        ["chip", "Call chip", [["always", "Always"], ["stale", "Only when stale"]]]
+                    ]
+                    Column {
+                        id: callSetting
+                        required property var modelData
+                        readonly property string key: modelData[0]
+                        readonly property var choices: modelData[2]
+                        visible: sheet.draft.chart !== "none"
+                        width: column.width
+                        spacing: Units.mm(1.5)
+                        Heading {
+                            visible: callSetting.modelData[1] !== ""
+                            text: callSetting.modelData[1]
+                        }
+                        Row {
+                            objectName: "call-" + callSetting.key
+                            enabled: callSetting.key === "on" || sheet.draft.call.on === true
+                            spacing: Units.mm(1.5)
+                            // Wide labels get wider buttons: width follows the text length (8 characters at least).
+                            readonly property real room: column.width - (callSetting.choices.length - 1) * spacing
+                            readonly property real weights: callSetting.choices.reduce((a, c) => a + Math.max(8, c[1].length), 0)
+                            Repeater {
+                                model: callSetting.choices
+                                BigButton {
+                                    required property var modelData
+                                    width: parent.room * Math.max(8, modelData[1].length) / parent.weights
+                                    text: modelData[1]
+                                    highlighted: String(sheet.draft.call[callSetting.key]) === modelData[0]
+                                    onClicked: sheet.draft.setCall(callSetting.key,
+                                                                   callSetting.key === "on" ? modelData[0] === "true" : modelData[0])
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Heading { text: "Tab bar" }
                 RowButton {
                     objectName: "row-favorite"

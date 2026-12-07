@@ -58,6 +58,9 @@ sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libicu-dev 
     libxcb-cursor0
 ```
 
+The release bundle ships Qt's OpenSSL TLS plugin, which loads the system `libssl.so.3` at runtime
+(package `libssl3t64` on Ubuntu 24.04, installed by default), so the fishing call can use HTTPS.
+
 Qt 6.8.3 (plain `pip install --user` is blocked by PEP 668, so use pipx; no `-m` modules needed):
 
 ```bash

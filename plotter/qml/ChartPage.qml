@@ -16,6 +16,11 @@ import QtQuick.Controls.Basic
 // slots, and takes no room) and a tap on one emits slotTapped; the selected slot shows its resize
 // handle. On a live view a 0.6 s hold on a shown slot emits slotHeld; while a slot is selected
 // (editing, or a hold's sheet open) zoom, Legend and Recenter hide, so none lies over its handle.
+// With a fishing call (`call`, and the view's call on) the day bar sits at the screen edge, then the
+// notice, then the slot bar, each shrinking the chart in that order (spec 6.5); in "tap" mode a
+// round clock button on the chart side of that edge opens it. The call's age chip is with the
+// top-center chips. A tap on an area (areas shown) or on a live slot showing the Area field opens
+// the area sheet on the right; a tap on the chart outside it, or its X, closes it.
 Item {
     id: page
     required property QtObject chart   // ChartController
@@ -34,6 +39,43 @@ Item {
     // page coordinates.
     signal handleDragged(string slotId, real innerX, real innerY)
     signal plainTap()                  // a tap on the chart that is not on an AIS target
+    property QtObject call: null       // FishingCall, or null: no day bar, clock button or chip
+
+    // The view's call on and a call to show: the day bar, clock button and chip may show.
+    readonly property bool callOn: call !== null && draft.call.on === true
+    readonly property bool callBarAlways: callOn && draft.call.barMode === "always"
+    readonly property bool callBarTop: callOn && draft.call.bar === "top"
+    // The room the day bar takes at its edge (0 while it is closed or the call is off).
+    readonly property real callBarHeight: dayBar.visible ? dayBar.height : 0
+    readonly property real callTop: callBarTop ? callBarHeight : 0
+    readonly property real callBottom: callBarTop ? 0 : callBarHeight
+    // Area taps on the chart: the call on and its areas shown (not hidden by "Areas at night: Hide").
+    readonly property bool areasTappable: callOn && draft.call.areas !== "hide"
+                                          && !(Theme.palette === "night" && draft.call.night === "hide")
+    // Areas leaving the chart (Areas: Hide, or hidden at night) close an open sheet; the Area slot
+    // can still open one after.
+    onAreasTappableChanged: if (!areasTappable) closeArea()
+    property string sheetArea: ""      // the area whose sheet is open, "" = none
+    function openArea(id) {
+        if (!callOn || id === "") return
+        sheetArea = id
+        chart.setCallSelected(id)
+    }
+    function closeArea() {
+        if (sheetArea === "") return
+        sheetArea = ""
+        chart.setCallSelected("")
+    }
+    // Off also closes a tap-mode bar, so the fields go back to now (spec 6.6).
+    onCallOnChanged: if (!callOn) {
+        closeArea()
+        if (call) call.barOpen = false
+    }
+    // Leaving Always (another mode or the call Off) closes the bar: the Binding below restores nothing.
+    onCallBarAlwaysChanged: if (!callBarAlways && call) call.barOpen = false
+    // The editor or a hold's slot sheet closes a tap-mode bar, so its track takes no touches there.
+    readonly property bool editorOpen: editing || selectedSlot !== ""
+    onEditorOpenChanged: if (editorOpen && call && !callBarAlways) call.barOpen = false
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0
@@ -47,8 +89,20 @@ Item {
     property real brTop: cornerArea.y + cornerArea.height
     property real tlBottom: cornerArea.y
     property real blTop: cornerArea.y + cornerArea.height
+    property real blRight: cornerArea.x
     property real trLeft: cornerArea.x + cornerArea.width
     property real brLeft: cornerArea.x + cornerArea.width
+
+    // The y of a button `w` wide and `h` tall at `x` that sits at the corner area's bottom: lifted to
+    // just above a bottom corner slot that reaches under it, but never above the corner area, the top
+    // corners or the chips (a slot too tall to clear is covered instead).
+    function liftedY(x, w, h) {
+        const bottom = cornerArea.y + cornerArea.height
+        const floor = Math.max(cornerArea.y, tlBottom + margin, trBottom + margin,
+                               chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + margin : 0)
+        return Math.max(floor, Math.min(bottom, x < blRight + margin ? blTop - margin : bottom,
+                                        x + w > brLeft - margin ? brTop - margin : bottom) - h)
+    }
 
     // The rectangle between the on corner slots (the bars, notice and strip are already outside
     // the corner area), below the top-center chips and above Recenter when they show: where the AIS
@@ -77,7 +131,7 @@ Item {
         return boxes
     }
     function clampSpace() {
-        return { pageWMm: (page.width - page.rightInset) / Units.pxPerMm, pageHMm: (page.height - noticeBar.height) / Units.pxPerMm }
+        return { pageWMm: (page.width - page.rightInset) / Units.pxPerMm, pageHMm: (page.height - noticeBar.height - page.callBarHeight) / Units.pxPerMm }
     }
     function drawnSizes() {
         const boxes = slotBoxes(s => s.sizeMm)
@@ -120,6 +174,15 @@ Item {
             const s = page.slotAt(point.position)
             if (s) page.slotHeld(s.slotId)
         }
+        // A plain tap on a live slot showing the Area field opens the sheet for the own ship's area.
+        // Order matters: the map's TapHandler (in mapArea, a child of the page) gets the same tap
+        // first, as the live slot takes no touches. On water it closes an open sheet and emits
+        // plainTap; this handler runs after it and opens the sheet, so the sheet stays open.
+        // test_areaSlotTap pins the order (the other order would open the sheet and close it).
+        onTapped: (eventPoint) => {
+            const s = page.slotAt(eventPoint.position)
+            if (s && s.field === "area" && page.callOn) page.openArea(page.call.areaForSheet())
+        }
     }
 
     Item {
@@ -129,8 +192,8 @@ Item {
         // changes with the tab bar, so the chart does not shift when it slides.
         anchors {
             fill: parent
-            topMargin: page.topInset
-            bottomMargin: page.bottomInset > 0 ? page.bottomInset + noticeBar.height : 0
+            topMargin: page.callTop + page.topInset
+            bottomMargin: page.callBottom + (page.bottomInset > 0 ? page.bottomInset + noticeBar.height : 0)
             leftMargin: page.leftInset
             rightMargin: page.rightBarInset
         }
@@ -166,12 +229,26 @@ Item {
             }
         }
         // A tap (not a pan) picks the nearest AIS target within 8 mm; a miss changes nothing and is
-        // a plain tap. A hold as long as the slot hold is no tap.
+        // a plain tap, unless it is on a fishing area (areas shown), which opens the area sheet; a tap
+        // that is not on an area closes an open sheet. A hold as long as the slot hold is no tap.
         TapHandler {
             longPressThreshold: 0.6
             onTapped: (eventPoint) => {
                 const target = page.chart.targetAt(eventPoint.position, Units.mm(8))
-                if (target === undefined || target === null) page.plainTap()
+                if (target === undefined || target === null) {
+                    let area = ""
+                    if (page.areasTappable) {
+                        const c = page.chart.coordinateAt(eventPoint.position)
+                        area = page.call.areaAt(c.lat, c.lon)
+                    }
+                    if (area !== "") page.openArea(area)
+                    else {
+                        page.closeArea()
+                        page.plainTap()
+                    }
+                } else {
+                    page.closeArea()
+                }
                 page.chart.selectAt(eventPoint.position, Units.mm(8))
             }
         }
@@ -227,7 +304,7 @@ Item {
     Rectangle {
         id: noticeBar
         objectName: "noticeBar"
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: page.barInset }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; rightMargin: page.barInset; bottomMargin: page.callBottom }
         visible: page.noticeShown
         height: page.noticeShown ? noticeText.implicitHeight + Units.mm(1) : 0
         color: Theme.noticeBackground
@@ -270,16 +347,16 @@ Item {
             // The bars span their edge up to the strip (their text clipped there, in SlotView); Left
             // and Right sit between the Top and Bottom bars.
             width: horizontalBar ? Math.max(minimumSize, page.width - page.barInset) : implicitWidth
-            height: verticalBar ? Math.max(implicitHeight, page.height - page.topInset - page.bottomInset - noticeBar.height)
+            height: verticalBar ? Math.max(implicitHeight, page.height - page.callBarHeight - page.topInset - page.bottomInset - noticeBar.height)
                                 : implicitHeight
             x: slotId === "Left" ? 0
              : slotId === "Right" ? page.width - page.barInset - width
              : slotId === "TL" || slotId === "BL" ? cornerArea.x
              : slotId === "TR" || slotId === "BR" ? cornerArea.x + cornerArea.width - width
              : 0
-            y: slotId === "Top" ? 0
+            y: slotId === "Top" ? page.callTop
              : slotId === "Bottom" ? noticeBar.y - height
-             : verticalBar ? page.topInset
+             : verticalBar ? page.callTop + page.topInset
              : slotId === "TL" || slotId === "TR" ? cornerArea.y
              : cornerArea.y + cornerArea.height - height
 
@@ -289,6 +366,7 @@ Item {
             Binding { when: slotView.slotId === "Right"; target: page; property: "rightBarInset"; value: slotView.takesRoom ? slotView.width : 0 }
             Binding { when: slotView.slotId === "TL"; target: page; property: "tlBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BL"; target: page; property: "blTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
+            Binding { when: slotView.slotId === "BL"; target: page; property: "blRight"; value: slotView.on ? slotView.x + slotView.width : cornerArea.x }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BR"; target: page; property: "brTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trLeft"; value: slotView.on ? slotView.x : cornerArea.x + cornerArea.width }
@@ -298,10 +376,59 @@ Item {
 
     function openLegend() { legendSheet.visible = true }
 
+    DayBar {
+        id: dayBar
+        z: 11 // its scrub row over the floating items and the AIS and area sheets (z 10); the legend is higher
+        anchors { left: parent.left; right: parent.right; rightMargin: page.barInset }
+        y: page.callBarTop ? 0 : page.height - height
+        visible: page.callOn && (page.callBarAlways || page.call.barOpen)
+        call: page.call
+        place: page.callBarTop ? "top" : "bottom"
+        mode: page.callBarAlways ? "always" : "tap"
+        counts: page.callOn && page.draft.call.barCounts === "on"
+        nightMode: page.callOn ? page.draft.call.night : "dim"
+        // The scrub row's edge: above Recenter (bottom) or below the top-center chips (top).
+        scrubEdge: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
+                 : recenterButton.visible ? recenterButton.y - page.margin : cornerArea.y + cornerArea.height
+        scrubCenter: shownCornerArea.x + shownCornerArea.width / 2 // Recenter's center
+        onHidden: page.call.barOpen = false
+    }
+    // An always-on bar keeps the chosen time: the call reads it while its bar is open.
+    Binding {
+        when: page.callBarAlways
+        target: page.call
+        property: "barOpen"
+        value: true
+        restoreMode: Binding.RestoreNone
+    }
+    // Tap mode: opens the bar. Round, on the chart side of the bar's edge, clear of Recenter and the
+    // chips; at the corner area's bottom it is lifted like Recenter (liftedY).
+    BigButton {
+        id: callClockButton
+        objectName: "callClockButton"
+        visible: page.callOn && !page.callBarAlways && !page.call.barOpen && !page.editing && page.selectedSlot === ""
+        x: !page.callBarTop && recenterButton.visible ? recenterButton.x - page.margin - width
+                                                      : shownCornerArea.x + (shownCornerArea.width - width) / 2
+        y: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
+                           : page.liftedY(x, width, height)
+        contentItem: Item {
+            Icon { anchors.centerIn: parent; width: Units.mm(7); height: width; name: "clock" }
+        }
+        background: Rectangle {
+            radius: width / 2
+            color: callClockButton.down ? Theme.buttonDown : Theme.button
+            border.color: Theme.buttonBorder
+            border.width: 1
+        }
+        onClicked: page.call.barOpen = true
+    }
+
     BigButton {
         id: recenterButton
         objectName: "recenterButton"
-        anchors { horizontalCenter: shownCornerArea.horizontalCenter; bottom: cornerArea.bottom }
+        // At the corner area's bottom, above a bottom corner slot that reaches under it.
+        anchors.horizontalCenter: shownCornerArea.horizontalCenter
+        y: page.liftedY(x, width, height)
         visible: !page.chart.follow && !page.editing && page.selectedSlot === ""
         width: Math.max(implicitWidth, Units.mm(30))
         text: "Recenter"
@@ -378,6 +505,13 @@ Item {
                 font.bold: true
             }
         }
+        CallChip {
+            objectName: "callChip"
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: page.callOn && !page.editing && (page.draft.call.chip === "always" || page.call.chipAlert)
+            text: page.callOn ? page.call.chip : ""
+            alert: page.callOn && page.call.chipAlert
+        }
     }
 
     // Left edge, mid-height: clear of the corner slots (top and bottom of the corner area), the
@@ -402,8 +536,21 @@ Item {
         onClosed: page.chart.clearTarget()
     }
 
+    AreaSheet {
+        id: areaSheet
+        // From the right, between the bars, at most half the chart wide.
+        call: page.call
+        areaId: page.sheetArea
+        width: Math.min(Units.mm(90), (page.width - page.barInset - page.rightBarInset) / 2)
+        x: page.width - page.barInset - page.rightBarInset - width
+        y: cornerArea.y - page.margin
+        height: cornerArea.height + 2 * page.margin
+        onClosed: page.closeArea()
+    }
+
     LegendSheet {
         id: legendSheet
+        z: 12 // over the day bar
         anchors { fill: parent; rightMargin: page.barInset }
         categories: page.chart.legendCategories
         openIds: page.settings.legendOpenIds

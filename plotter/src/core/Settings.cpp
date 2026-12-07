@@ -77,6 +77,7 @@ const std::map<QString, Def>& defs() {
         {"cogLineMin", {1, isInt(1, 60)}},
         {"trackLineType", {"dashed", oneOf({"solid", "dashed", "dotted", "dashdot"})}},
         {"trackColor", {"#444444", matches("\\A#[0-9A-Fa-f]{6}\\z")}},
+        {"callBaseUrl", {"https://wa-creel.jeremyveleber.com", matches("\\Ahttps?://")}},
         {"legendOpenIds", {QJsonArray{}, isStringArray()}},
     };
     return d;
@@ -127,6 +128,8 @@ Settings::Settings(Store& store, QObject* parent) : QObject(parent), m_store(sto
             m_v.insert(k, defs().at(k).def);
     }
 }
+
+void Settings::resetCallBaseUrl() { setCallBaseUrl(defs().at("callBaseUrl").def.toString()); }
 
 bool Settings::write(const QString& key, const QJsonValue& v) {
     QSqlQuery q(m_store.db());

@@ -30,12 +30,25 @@ struct ViewCells {
     bool operator==(const ViewCells&) const = default;
 };
 
+// Per-view fishing call settings; JSON key "call". Values are the strings the spec lists.
+struct ViewCall {
+    bool on = false;
+    QString areas = "show", fill = "medium", night = "dim", bar = "bottom", barMode = "tap", barCounts = "on",
+            chip = "always";
+    QJsonObject extra = {}; // unknown keys of the call object, kept through a round trip
+    bool operator==(const ViewCall&) const = default;
+};
+// Sets one known key (on, areas, fill, night, bar, barMode, barCounts, chip) to an allowed value.
+// Unknown key or value: returns false and changes nothing.
+bool setViewCallValue(ViewCall&, const QString& key, const QJsonValue& value);
+
 struct View {
     QString id, name, shortName, icon;
     ViewChart chart = ViewChart::Nav;
     bool favorite = false;
     QList<ViewSlot> slotList; // JSON key "slots" (a member named slots is a Qt keyword macro)
     ViewCells cells;
+    ViewCall call;
     qint64 created = 0, modified = 0;
     QJsonObject extra; // unknown top-level keys, kept through a round trip
     bool operator==(const View&) const = default;

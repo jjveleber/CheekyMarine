@@ -17,6 +17,10 @@ inline constexpr const char* kAisImageA = "cm-ais-a";
 inline constexpr const char* kAisImageB = "cm-ais-b";
 inline constexpr const char* kAisImageHollow = "cm-ais-hollow";
 inline constexpr const char* kCogTipImage = "cm-cog-tip";
+inline constexpr const char* kCallSource = "cm-call"; // fishing call areas (spec 6.4)
+inline constexpr const char* kCallFillLayer = "cm-call-fill";
+inline constexpr const char* kCallLineLayer = "cm-call-line";
+inline constexpr const char* kCallSelLayer = "cm-call-sel";
 }
 
 // Spec 6.6. True heading in degrees [0, 360): the heading when hdgRef is "True", heading + variation

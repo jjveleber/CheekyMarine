@@ -22,12 +22,13 @@ public:
     void setLayoutProperty(const QString& layer, const QString& property, const QJsonValue& value) override;
     void setGeoJson(const QString& source, const QJsonObject& featureCollection) override;
     void addImage(const QString& id, const QImage& image) override;
-    void addLayer(const QJsonObject& layer) override;
+    void addLayer(const QJsonObject& layer, const QString& beforeId) override;
     void setCamera(double lat, double lon, double zoom, double bearingDeg) override;
     void setZoom(double zoom) override;
     double zoom() const override;
     double viewportHeight() const override;
     QPointF toScreen(double lat, double lon) const override;
+    LatLon toCoordinate(QPointF px) const override;
     QRectF visibleBounds() const override;
 
 private:
@@ -53,6 +54,7 @@ public:
 
 signals:
     void userGesture(); // forwarded to port().userGesture()
+    void regionChanged(); // MapLibre's region-did-change: after each camera change, including every pan step
 
 protected:
     void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;

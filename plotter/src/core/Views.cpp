@@ -10,7 +10,8 @@ namespace {
 const QString kDefaultLayout = QStringLiteral("2x2:0,0,1,2;1,0,1,2");
 
 // "favourite" is the legacy key, read until the 1.2.0 migration has run.
-const QStringList kKnownKeys{"id", "name", "short", "icon", "chart", "favorite", "favourite", "slots", "cells", "created", "modified"};
+const QStringList kKnownKeys{"id", "name", "short", "icon", "chart", "favorite", "favourite", "slots", "cells", "call", "created", "modified"};
+const QStringList kKnownCallKeys{"on", "areas", "fill", "night", "bar", "barMode", "barCounts", "chip"};
 const QStringList kKnownSlotKeys{"id", "on", "field", "sizeMm", "size"};
 
 QList<ViewSlot> toViewSlots(const QList<SlotConfig>& configs) {
@@ -28,6 +29,7 @@ View shippedView(const QString& id, const QString& name, const QString& shortNam
     v.icon = icon;
     v.chart = chart;
     v.favorite = true;
+    v.call.on = id == QLatin1String("shipped-fish");
     v.slotList = defaultViewSlots();
     v.cells = {kDefaultLayout, {Field::Depth, Field::Sog}};
     v.created = v.modified = now;
@@ -76,6 +78,35 @@ Field defaultCellField(int index) {
     return index >= 0 && index < 6 ? kOrder[index] : Field::Depth;
 }
 
+bool setViewCallValue(ViewCall& c, const QString& key, const QJsonValue& value) {
+    if (key == QLatin1String("on")) {
+        if (!value.isBool()) return false;
+        c.on = value.toBool();
+        return true;
+    }
+    struct Entry {
+        const char* key;
+        QString ViewCall::*member;
+        QStringList allowed;
+    };
+    static const Entry kEntries[] = {
+        {"areas", &ViewCall::areas, {"show", "hide"}},
+        {"fill", &ViewCall::fill, {"light", "medium", "strong"}},
+        {"night", &ViewCall::night, {"dim", "red", "hide"}},
+        {"bar", &ViewCall::bar, {"bottom", "top"}},
+        {"barMode", &ViewCall::barMode, {"tap", "always"}},
+        {"barCounts", &ViewCall::barCounts, {"on", "off"}},
+        {"chip", &ViewCall::chip, {"always", "stale"}},
+    };
+    for (const Entry& e : kEntries) {
+        if (key != QLatin1String(e.key)) continue;
+        if (!value.isString() || !e.allowed.contains(value.toString())) return false;
+        c.*e.member = value.toString();
+        return true;
+    }
+    return false;
+}
+
 QString shortFromName(const QString& name) {
     QString s = name;
     s.remove(QLatin1Char(' '));
@@ -106,6 +137,16 @@ QJsonObject viewToJson(const View& v) {
     QJsonArray fields;
     for (Field f : v.cells.fields) fields.append(fieldName(f));
     o["cells"] = QJsonObject{{"layout", v.cells.layout}, {"fields", fields}};
+    QJsonObject co = v.call.extra;
+    co["on"] = v.call.on;
+    co["areas"] = v.call.areas;
+    co["fill"] = v.call.fill;
+    co["night"] = v.call.night;
+    co["bar"] = v.call.bar;
+    co["barMode"] = v.call.barMode;
+    co["barCounts"] = v.call.barCounts;
+    co["chip"] = v.call.chip;
+    o["call"] = co;
     o["created"] = double(v.created);
     o["modified"] = double(v.modified);
     return o;
@@ -148,6 +189,14 @@ View viewFromJson(const QJsonObject& o) {
     const QJsonArray fa = co.value("fields").toArray();
     for (int i = 0; i < n; ++i)
         v.cells.fields << (i < fa.size() ? fieldFromName(fa.at(i).toString()) : std::nullopt).value_or(defaultCellField(i));
+
+    // No "call" key: off, except the shipped Fishing view (the 6.1 migration without a schema bump).
+    v.call.on = v.id == QLatin1String("shipped-fish");
+    const QJsonObject callObj = o.value("call").toObject();
+    for (auto it = callObj.begin(); it != callObj.end(); ++it) {
+        if (!kKnownCallKeys.contains(it.key())) v.call.extra.insert(it.key(), it.value());
+        else setViewCallValue(v.call, it.key(), it.value());
+    }
 
     v.created = qint64(o.value("created").toDouble());
     v.modified = qint64(o.value("modified").toDouble());

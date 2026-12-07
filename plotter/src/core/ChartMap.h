@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include "core/Geo.h"
 
 // The chart controller's view of the map. The app implements it over QMapLibre::Map
 // (MapLibreChartMap); tests use a fake. A style load drops every runtime image, source and layer.
@@ -25,8 +26,10 @@ public:
     // Creates the GeoJSON source on the first call after a style load, then updates its data.
     virtual void setGeoJson(const QString& source, const QJsonObject& featureCollection) = 0;
     virtual void addImage(const QString& id, const QImage& image) = 0;
-    // `layer` is a style layer object including "id"; it goes above every existing layer.
-    virtual void addLayer(const QJsonObject& layer) = 0;
+    // `layer` is a style layer object including "id"; it goes below layer `beforeId`, or above every
+    // existing layer when `beforeId` is "".
+    virtual void addLayer(const QJsonObject& layer, const QString& beforeId) = 0;
+    void addLayer(const QJsonObject& layer) { addLayer(layer, QString()); }
     virtual void setCamera(double lat, double lon, double zoom, double bearingDeg) = 0;
     // Changes the zoom only (centre and bearing kept).
     virtual void setZoom(double zoom) = 0;
@@ -36,6 +39,8 @@ public:
     virtual double viewportHeight() const = 0;
     // Screen position, in item pixels, of a coordinate.
     virtual QPointF toScreen(double lat, double lon) const = 0;
+    // The coordinate at a screen position in item pixels (the inverse of toScreen).
+    virtual LatLon toCoordinate(QPointF px) const = 0;
     // The box around the four viewport corners, in degrees: x west, y south, width and height (a
     // rotated map is covered).
     virtual QRectF visibleBounds() const = 0;

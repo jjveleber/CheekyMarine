@@ -1,4 +1,5 @@
 #include "ViewDraft.h"
+#include "FishingCall.h"
 #include "Settings.h"
 #include "Tilings.h"
 #include "VesselModel.h"
@@ -50,7 +51,8 @@ QVariant DraftSlotsModel::data(const QModelIndex& index, int role) const {
     case SizeMmRole: return s.sizeMm;
     case WidestSampleRole: return widestSample(s.field);
     case FormattedRole:
-    case UnitRole: return fieldRoleText(s.field, role == UnitRole ? FieldText::Unit : FieldText::Value, m_vessel, m_settings);
+    case UnitRole:
+        return fieldRoleText(s.field, role == UnitRole ? FieldText::Unit : FieldText::Value, m_vessel, m_settings, m_call);
     }
     return {};
 }
@@ -62,6 +64,20 @@ QHash<int, QByteArray> DraftSlotsModel::roleNames() const {
 
 void DraftSlotsModel::setSlotList(const QList<ViewSlot>& slotList) {
     replaceRows(this, m_slots, slotList, [this] { beginResetModel(); }, [this] { endResetModel(); });
+}
+
+void DraftSlotsModel::setFishingCall(FishingCall* call) {
+    if (call == m_call) return;
+    if (m_call) disconnect(m_call, nullptr, this, nullptr);
+    m_call = call;
+    const auto refresh = [this] {
+        if (!m_slots.isEmpty()) emit dataChanged(index(0), index(int(m_slots.size()) - 1), {FormattedRole, UnitRole});
+    };
+    if (m_call) {
+        connect(m_call, &FishingCall::changed, this, refresh);
+        connect(m_call, &FishingCall::timeChanged, this, refresh);
+    }
+    refresh();
 }
 
 DraftCellsModel::DraftCellsModel(VesselModel& vessel, Settings& settings, QObject* parent)
@@ -182,7 +198,7 @@ void ViewDraft::load(const View& view) {
     m_slotsModel->setSlotList(m_view.slotList);
     m_cellsModel->setFields(m_view.cells.fields);
     for (auto sig : {&ViewDraft::idChanged, &ViewDraft::nameChanged, &ViewDraft::shortNameChanged, &ViewDraft::iconChanged,
-                     &ViewDraft::chartChanged, &ViewDraft::layoutChanged, &ViewDraft::favoriteChanged})
+                     &ViewDraft::chartChanged, &ViewDraft::layoutChanged, &ViewDraft::favoriteChanged, &ViewDraft::callChanged})
         emit(this->*sig)();
     setDirty(false);
 }
@@ -212,9 +228,28 @@ void ViewDraft::setSlot(const QString& slotId, bool on, const QString& field, do
     setDirty(true);
 }
 
+QVariantMap ViewDraft::call() const {
+    const ViewCall& c = m_view.call;
+    return {{"on", c.on},         {"areas", c.areas},         {"fill", c.fill}, {"night", c.night},
+            {"bar", c.bar},       {"barMode", c.barMode},     {"barCounts", c.barCounts}, {"chip", c.chip}};
+}
+
+void ViewDraft::setCall(const QString& key, const QVariant& value) {
+    ViewCall next = m_view.call;
+    if (!setViewCallValue(next, key, QJsonValue::fromVariant(value))) {
+        qWarning() << "view draft: rejected call setting" << key << value;
+        return;
+    }
+    if (next == m_view.call) return;
+    m_view.call = next;
+    emit callChanged();
+    setDirty(true);
+}
+
 void ViewDraft::setCellField(int index, const QString& field) {
     const auto f = fieldFromName(field);
-    if (index < 0 || index >= m_view.cells.fields.size() || !f) {
+    if (index < 0 || index >= m_view.cells.fields.size() || !f || *f == Field::Area || *f == Field::Call ||
+        *f == Field::BottomSpeed) {
         qWarning() << "view draft: rejected cell" << index << field;
         return;
     }
