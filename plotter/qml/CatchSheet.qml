@@ -9,6 +9,7 @@ import QtQuick.Controls.Basic
 // AreaSheet, not a Popup, so the touch lock stays above; the page places it. Tap only: the rows
 // that do not fit are laid in pages that the footer's buttons step through. Done closes it and
 // keeps the catch, even with empty fields.
+// The phone photo, when its file is on disk, tops the first page (spec 6.4); a tap opens it full screen.
 Rectangle {
     id: sheet
     objectName: "catchSheet"
@@ -30,6 +31,7 @@ Rectangle {
         if (catchId !== "" && info.id === undefined) sheet.closed()
     }
     onCatchIdChanged: {
+        viewer.visible = false
         page = 0
         confirming = false
         refresh()
@@ -117,6 +119,22 @@ Rectangle {
                 y: -sheet.pageStarts[parent.shown]
                 spacing: sheet.gap
                 onPositioningComplete: sheet.paginate()
+                // The phone's photo, when its file is here: 30 mm tall, aspect kept. A tap opens it full screen.
+                Item {
+                    objectName: "catchPhoto"
+                    width: column.width
+                    visible: sheet.info.photo !== undefined && sheet.info.photo !== ""
+                    height: visible ? Units.mm(30) : 0
+                    Image {
+                        anchors.fill: parent
+                        source: sheet.info.photo !== undefined ? sheet.info.photo : ""
+                        fillMode: Image.PreserveAspectFit
+                        horizontalAlignment: Image.AlignLeft
+                        asynchronous: true
+                        sourceSize.height: 600
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: viewer.visible = true }
+                }
                 Label {
                     objectName: "catchPosition"
                     width: column.width
@@ -217,6 +235,26 @@ Rectangle {
                 }
             }
         }
+    }
+
+    // The photo full screen (the chart page behind the sheet): a tap anywhere closes it.
+    Rectangle {
+        id: viewer
+        objectName: "catchPhotoFull"
+        parent: sheet.parent
+        anchors.fill: parent
+        z: sheet.z + 10
+        visible: false
+        color: "black"
+        Image {
+            id: full
+            anchors.fill: parent
+            source: viewer.visible && sheet.info.photo !== undefined ? sheet.info.photo : ""
+            fillMode: Image.PreserveAspectFit
+            asynchronous: true
+            sourceSize: Qt.size(1920, 1920)
+        }
+        MouseArea { anchors.fill: parent; onClicked: viewer.visible = false }
     }
 
     Item {

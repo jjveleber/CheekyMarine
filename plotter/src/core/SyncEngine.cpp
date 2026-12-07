@@ -48,7 +48,7 @@ Catch tombstoneOver(Catch local, const Catch& remote)
 SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& sync, CatchStore& catches, CatchLog& log,
     TrackStore& tracks, Settings& settings, QString photoDir, std::function<qint64()> nowMs, QObject* parent)
     : QObject(parent), m_account(account), m_http(http), m_sync(sync), m_catches(catches), m_log(log), m_tracks(tracks),
-      m_settings(settings), m_photoDir(std::move(photoDir)), m_now(std::move(nowMs))
+      m_settings(settings), m_photoDir(std::move(photoDir)), m_photos(m_photoDir), m_now(std::move(nowMs))
 {
     m_next.setSingleShot(true);
     connect(&m_next, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
@@ -325,9 +325,62 @@ void SyncEngine::touchDevice(Done done)
 
 // Steps 3 to 7 are filled in by the tasks that own them (user pull, catches, photos, tracks).
 void SyncEngine::pullUser(Done done) { done({}); }
-void SyncEngine::fetchPhotos(Done done) { done({}); }
 void SyncEngine::pushTracks(Done done) { done({}); }
 void SyncEngine::pullTracks(Done done) { done({}); }
+
+// Step 5 (spec 6.4). Every live catch with a photo version and no file is fetched, one at a time. A 404 (the phone
+// may not have uploaded yet) is no failure: it counts one try for that version in sync_state, photoTries:<id>:<version>,
+// and the version is left alone after kPhotoTries. A 200 that is not a JPEG counts a try too, so it cannot repeat forever.
+// Any other status is a failure that does not count (the server may be having a bad moment); offline ends the pass.
+constexpr int kPhotoTries = 20;
+
+void SyncEngine::fetchPhotos(Done done)
+{
+    auto list = std::make_shared<QList<Catch>>();
+    for (const Catch& c : m_catches.live())
+        if (c.hasPhoto && !c.photoVersion.isEmpty() && !m_photos.has(c.id, c.photoVersion))
+            list->append(c);
+    fetchPhotoFrom(list, 0, {}, done);
+}
+
+void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, Done done)
+{
+    while (i < list->size() && m_sync.value(QStringLiteral("photoTries:%1:%2").arg(list->at(i).id, list->at(i).photoVersion)).toInt() >= kPhotoTries)
+        ++i;
+    if (i >= list->size())
+        return done(firstFailure);
+    const Catch c = list->at(i);
+    const QString triesKey = QStringLiteral("photoTries:%1:%2").arg(c.id, c.photoVersion);
+    // The object path is one URL segment: its slashes stay %2F (QUrl::fromEncoded keeps the text as given).
+    const QByteArray object = QUrl::toPercentEncoding(
+        QStringLiteral("users/%1/catches/%2/%3.jpg").arg(m_account.uid(), c.id, c.photoVersion));
+    const QUrl url = QUrl::fromEncoded("https://firebasestorage.googleapis.com/v0/b/" + m_account.target()->bucket.toUtf8()
+                                       + "/o/" + object + "?alt=media");
+    auto countTry = [=, this] { m_sync.setValue(triesKey, QString::number(m_sync.value(triesKey).toInt() + 1)); };
+    call("GET", url, {}, [=, this](const Answer& a) {
+        auto next = [=, this](StepResult failure) { fetchPhotoFrom(list, i + 1, failure, done); };
+        if (a.kind == Answer::Replied && a.reply.status == 404) {
+            countTry();
+            return next(firstFailure);
+        }
+        const StepResult r = fromAnswer(a);
+        if (r.kind == StepResult::Offline || r.kind == StepResult::Ended)
+            return done(r);
+        if (r.kind != StepResult::Ok)
+            return next(firstFailure.kind == StepResult::Ok ? r : firstFailure);
+        if (!a.reply.body.startsWith("\xFF\xD8")) {
+            countTry();
+            return next(firstFailure);
+        }
+        if (m_photos.write(c.id, c.photoVersion, a.reply.body)) {
+            m_log.reload(); // the open catch sheet re-reads info() and shows it
+            emit photosChanged();
+        } else {
+            qWarning().noquote() << "Photo not saved:" << c.id;
+        }
+        next(firstFailure);
+    });
+}
 
 // Step 4 (spec 6.3). lastCatchPull is the exact serverUpdatedAt text of the newest doc seen (microseconds kept),
 // so the next query's "greater than" never skips or repeats a doc. Texts with different fraction lengths are
@@ -389,14 +442,22 @@ bool SyncEngine::mergeRemoteCatch(const Catch& rec)
         // updated_at or synced_updated_at, so this alone never makes the row pending.
         local->photoRemoved = rec.photoRemoved;
         if (local->photoVersion == rec.photoRemoved) {
+            const bool hadFile = m_photos.has(local->id, local->photoVersion);
             local->hasPhoto = false;
             local->photoVersion.clear();
-            // Task 9: delete the photo file for this catch here.
+            m_photos.removeCatch(local->id); // no version remains
+            if (hadFile)
+                emit photosChanged();
         }
         changed = m_catches.save(*local);
     }
     switch (resolveCatch(*local, rec)) {
-    case Winner::Remote: return m_sync.applyRemoteCatch(rec.deleted ? tombstoneOver(*local, rec) : rec) || changed;
+    case Winner::Remote: {
+        const bool won = m_sync.applyRemoteCatch(rec.deleted ? tombstoneOver(*local, rec) : rec);
+        if (won && rec.deleted)
+            m_photos.removeCatch(local->id); // a deleted catch keeps no photo files
+        return won || changed;
+    }
     case Winner::Same: m_sync.markCatchSynced(local->id, local->updatedAt); break; // the account has this edit
     case Winner::Local: m_sync.markCatchUnsent(local->id); break; // the account is behind: push ours back
     }

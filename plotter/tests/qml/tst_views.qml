@@ -122,6 +122,7 @@ TestCase {
         property string nextId: "c1"
         property int logs: 0           // logCatch calls
         property var records: ({})     // id: { species, outcome }
+        property string photo: ""      // the info.photo every record answers
         property var edits: []
         property var removed: []
         signal catchesChanged()
@@ -135,7 +136,7 @@ TestCase {
             const r = records[id]
             if (r === undefined) return ({})
             return { id: id, title: "Catch at 2:20 PM", logged: "2:20 PM", position: "47 44.730 N, 122 26.376 W",
-                     area: "Jeff Head, east flank: Fish now", species: r.species, outcome: r.outcome }
+                     area: "Jeff Head, east flank: Fish now", species: r.species, outcome: r.outcome, photo: photo }
         }
         function setSpecies(id, v) {
             edits.push(["species", id, v])
@@ -162,6 +163,7 @@ TestCase {
             nextId = "c1"
             logs = 0
             records = ({})
+            photo = ""
             edits = []
             removed = []
             newest = ""
@@ -2693,6 +2695,28 @@ TestCase {
             verify(onShownPage(main, sheet, item(main, n)), n + " shown")
         mouseClick(item(main, "catchDeleteYes"))
         compare(catchStub.removed, ["c1"])
+    }
+
+    // A photo shows 30 mm tall at the top of the first page and opens full screen on a tap; none takes no height.
+    function test_catchSheetPhoto() {
+        const main = fishMain(1280, 800)
+        let sheet = logOne(main)
+        verify(!item(main, "catchPhoto").visible, "no photo, no item")
+        compare(item(main, "catchPhoto").height, 0)
+        const posNoPhoto = H.box(item(main, "catchPosition"), sheet).y
+        catchStub.photo = Qt.resolvedUrl("photo.png")
+        sheet.refresh() // the sheet re-reads info when shown or when a catch changes
+        waitForRendering(sheet)
+        const photo = item(main, "catchPhoto")
+        verify(photo.visible)
+        fuzzyCompare(photo.height, Units.mm(30), 0.5)
+        const posPhoto = H.box(item(main, "catchPosition"), sheet).y
+        fuzzyCompare(posPhoto - posNoPhoto, Units.mm(30) + Units.mm(1.5), 1)
+        verify(!item(main, "catchPhotoFull").visible)
+        mouseClick(photo)
+        verify(item(main, "catchPhotoFull").visible, "a tap opens it")
+        mouseClick(item(main, "catchPhotoFull"))
+        verify(!item(main, "catchPhotoFull").visible, "a tap closes it")
     }
 
     // The sheet a deleted catch would show closes itself.

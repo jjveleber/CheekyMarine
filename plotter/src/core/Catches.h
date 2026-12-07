@@ -8,9 +8,11 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class FishingCall;
+class PhotoFiles;
 class Settings;
 class Store;
 class VesselModel;
@@ -60,7 +62,10 @@ public:
     QStringList speciesList() const { return kCatchSpecies; }
     QList<Catch> live() const { return m_live; }
     Q_INVOKABLE QString logCatch(); // the new id; "" with no vessel lat/lon or a failed write (nothing kept)
-    // {id, title, logged, position, area, species, outcome}; {} for an unknown or deleted id.
+    // The folder of the phone's photos (PhotoFiles); "" (the default) means none. Set once at start.
+    void setPhotoDir(const QString& dir);
+    // {id, title, logged, position, area, species, outcome, photo}; {} for an unknown or deleted id.
+    // photo is a file:// URL when the shown photo version's file is on disk, else "".
     Q_INVOKABLE QVariantMap info(const QString& id) const;
     Q_INVOKABLE bool setSpecies(const QString& id, const QString& species); // one of the list ("" is refused); also sets catchSpecies
     Q_INVOKABLE bool setOutcome(const QString& id, const QString& outcome); // "" clears
@@ -84,4 +89,5 @@ private:
     const FishingCall* m_call;
     std::function<QDateTime()> m_now;
     QList<Catch> m_live;
+    std::shared_ptr<PhotoFiles> m_photos; // null until setPhotoDir
 };

@@ -2,6 +2,7 @@
 #include "core/CallDay.h"
 #include "core/CallModel.h"
 #include "core/FishingCall.h"
+#include "core/PhotoFiles.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/VesselModel.h"
@@ -10,6 +11,7 @@
 #include <QLocale>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUrl>
 #include <QUuid>
 #include <algorithm>
 
@@ -193,10 +195,12 @@ bool CatchLog::setOutcome(const QString& id, const QString& outcome)
 
 bool CatchLog::remove(const QString& id)
 {
-    return edit(id, [](Catch& c) {
+    const bool ok = edit(id, [](Catch& c) {
         c.deleted = true;
         return true;
     });
+    if (ok && m_photos) m_photos->removeCatch(id); // a deleted catch keeps no photo files
+    return ok;
 }
 
 void CatchLog::reload()
@@ -206,6 +210,11 @@ void CatchLog::reload()
 }
 
 QString CatchLog::newestId() const { return m_live.isEmpty() ? QString() : m_live.last().id; }
+
+void CatchLog::setPhotoDir(const QString& dir)
+{
+    m_photos = dir.isEmpty() ? nullptr : std::make_shared<PhotoFiles>(dir);
+}
 
 QVariantMap CatchLog::info(const QString& id) const
 {
@@ -238,5 +247,8 @@ QVariantMap CatchLog::info(const QString& id) const
         {QStringLiteral("position"), formatValue(Field::Position, s, {}).replace(QLatin1Char('\n'), QStringLiteral(", "))},
         {QStringLiteral("area"), area},
         {QStringLiteral("species"), c.species},
-        {QStringLiteral("outcome"), c.outcome}};
+        {QStringLiteral("outcome"), c.outcome},
+        {QStringLiteral("photo"),
+         m_photos && c.hasPhoto && m_photos->has(c.id, c.photoVersion) ? QUrl::fromLocalFile(m_photos->path(c.id, c.photoVersion)).toString()
+                                                                      : QString()}};
 }

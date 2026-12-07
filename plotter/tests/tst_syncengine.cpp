@@ -2,6 +2,7 @@
 #include "core/AccountSession.h"
 #include "core/Catches.h"
 #include "core/Firestore.h"
+#include "core/PhotoFiles.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/SyncEngine.h"
@@ -21,6 +22,8 @@ const QString kBase = QStringLiteral("https://firestore.googleapis.com/v1/projec
 const QString kUser = kBase + QStringLiteral("/users/uid-1");
 const QString kBoat = QStringLiteral("0b0a7b0e-1c2d-4e3f-8a4b-5c6d7e8f9a0b");
 const QString kDevice = kUser + QStringLiteral("/devices/") + kBoat;
+const QString kPhoto = QStringLiteral("https://firebasestorage.googleapis.com/v0/b/b/o/");
+const QByteArray kJpeg("\xFF\xD8\xFF\xE0 jpeg", 9);
 
 HttpGetter::Reply reply(int status, const QJsonObject& o = {})
 {
@@ -176,6 +179,31 @@ class TstSyncEngine : public QObject {
         http.expect("PATCH", kDevice, reply(200));
     }
     void noCatches(FakeHttpClient& http) { http.expect("POST", kUser + ":runQuery", rowsReply({})); }
+    // A live catch with a phone photo version, already synced, so a pass sends no catch commit for it.
+    void seedPhoto(Rig& r, const QString& id, const QString& version)
+    {
+        Catch c = mk(id, 100);
+        c.hasPhoto = true;
+        c.photoVersion = version;
+        r.catches->save(c);
+        r.sync->markCatchSynced(id, 100);
+        r.log->reload();
+    }
+    // The user and catch steps of a pass that has nothing to say (the device doc only on the first).
+    void quietPass(FakeHttpClient& http, bool first)
+    {
+        userExists(http);
+        if (first)
+            deviceNew(http);
+        noCatches(http);
+    }
+    static HttpGetter::Reply bodyReply(int status, const QByteArray& body)
+    {
+        HttpGetter::Reply r;
+        r.status = status;
+        r.body = body;
+        return r;
+    }
     static QStringList seq(const FakeHttpClient& http)
     {
         QStringList out;
@@ -772,6 +800,147 @@ private slots:
         QCOMPARE(queryBodies(http).size(), 1);
         QVERIFY(!e->running());
         QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:00.5Z"));
+    }
+    void fetchesShownVersion()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        http.expect("GET", kPhoto, bodyReply(200, kJpeg));
+        seedPhoto(r, "c1", "v2");
+        PhotoFiles old(r.tmp.path() + "/photos");
+        QVERIFY(old.write("c1", "v1", kJpeg)); // an older version's file
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy changed(e.get(), &SyncEngine::photosChanged);
+        e->syncNow();
+        QCOMPARE(http.sent.size(), 6);
+        const HttpRequest& q = http.sent.last();
+        QCOMPARE(q.method, QByteArray("GET"));
+        QCOMPARE(q.url.toEncoded(), QByteArray("https://firebasestorage.googleapis.com/v0/b/b/o/users%2Fuid-1%2Fcatches%2Fc1%2Fv2.jpg?alt=media"));
+        QCOMPARE(q.headers.value("authorization"), QByteArray("Bearer fb-id-1"));
+        QCOMPARE(q.headers.value("x-firebase-appcheck"), QByteArray("appcheck-1"));
+        QVERIFY(old.has("c1", "v2"));
+        QVERIFY(!old.has("c1", "v1"));
+        QCOMPARE(changed.count(), 1);
+        r.log->setPhotoDir(r.tmp.path() + "/photos");
+        QVERIFY(r.log->info("c1").value("photo").toString().endsWith("/photos/c1/v2.jpg"));
+        QVERIFY(!e->running());
+        QCOMPARE(e->status().left(10), QStringLiteral("Last sync:")); // a fetched photo is a clean pass
+    }
+    void alreadyHaveFileSendsNothing()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        seedPhoto(r, "c1", "v2");
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.write("c1", "v2", kJpeg));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(http.sent.size(), 5);
+    }
+    // A 404 counts one try per pass (the phone may not have uploaded yet) and is no failure: the next pass asks again.
+    void notFoundRetries20()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        seedPhoto(r, "c1", "v1");
+        auto e = makeEngine(r, *s, http);
+        for (int pass = 1; pass <= 21; ++pass) {
+            quietPass(http, pass == 1);
+            if (pass <= 20)
+                http.expect("GET", kPhoto, reply(404));
+            const qsizetype before = http.sent.size();
+            e->syncNow();
+            int photoGets = 0;
+            for (const HttpRequest& q : http.sent.mid(before))
+                photoGets += q.url.toString().startsWith(kPhoto);
+            QCOMPARE(photoGets, pass <= 20 ? 1 : 0);
+            QVERIFY(!e->running());
+            QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
+        }
+        QCOMPARE(r.sync->value("photoTries:c1:v1"), QStringLiteral("20"));
+        // A new version starts again.
+        seedPhoto(r, "c1", "v2");
+        quietPass(http, false);
+        http.expect("GET", kPhoto, bodyReply(200, kJpeg));
+        e->syncNow();
+        QVERIFY(PhotoFiles(r.tmp.path() + "/photos").has("c1", "v2"));
+    }
+    void serverErrorIsNotATry()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        http.expect("GET", kPhoto, reply(500));
+        seedPhoto(r, "c1", "v1");
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(r.sync->value("photoTries:c1:v1"), QString());
+        QVERIFY(e->status().contains("500"));
+    }
+    void deletedCatchRemovesFiles()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        seedPhoto(r, "c1", "v1");
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.write("c1", "v1", kJpeg));
+        Catch gone = mk("c1", 200, "Coho", "phone");
+        gone.deleted = true;
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(gone, "2026-12-06T10:00:00Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(r.catches->get("c1")->deleted);
+        QVERIFY(!p.has("c1", "v1"));
+        QVERIFY(!QDir(r.tmp.path() + "/photos/c1").exists());
+    }
+    void photoRemovedDeletesFile()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        seedPhoto(r, "c1", "v1");
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.write("c1", "v1", kJpeg));
+        Catch rc = mk("c1", 100, "Coho", "phone");
+        rc.photoRemoved = "v1";
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(rc, "2026-12-06T10:00:00Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(!r.catches->get("c1")->hasPhoto);
+        QVERIFY(!p.has("c1", "v1"));
+    }
+    void notJpegIgnored()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        http.expect("GET", kPhoto, bodyReply(200, "<html>sign in</html>"));
+        seedPhoto(r, "c1", "v1");
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy changed(e.get(), &SyncEngine::photosChanged);
+        e->syncNow();
+        QVERIFY(!PhotoFiles(r.tmp.path() + "/photos").has("c1", "v1"));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(r.sync->value("photoTries:c1:v1"), QStringLiteral("1")); // counted, so it cannot repeat forever
     }
     void photoRemovedApplied()
     {

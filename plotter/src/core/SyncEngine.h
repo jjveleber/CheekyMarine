@@ -2,6 +2,7 @@
 #include "core/AccountSession.h"
 #include "core/HttpClient.h"
 #include "core/Catches.h"
+#include "core/PhotoFiles.h"
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -104,6 +105,8 @@ private:
     // Step 4: pull the account's catches (paged by serverUpdatedAt), then push the pending ones.
     void pullCatchPage(Done done, bool changed);
     bool mergeRemoteCatch(const Catch& rec); // true when the local row changed
+    // Step 5 (spec 6.4): one catch at a time from `list`.
+    void fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, Done done);
     void pushCatchFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, bool changed, Done done);
 
     AccountSession& m_account;
@@ -114,6 +117,7 @@ private:
     TrackStore& m_tracks;
     Settings& m_settings;
     QString m_photoDir;
+    PhotoFiles m_photos;
     std::function<qint64()> m_now;
 
     QTimer m_next;     // one shot: the scheduled pass

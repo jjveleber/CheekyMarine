@@ -3,6 +3,7 @@
 #include "core/CallStore.h"
 #include "core/Catches.h"
 #include "core/FishingCall.h"
+#include "core/PhotoFiles.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/VesselModel.h"
@@ -240,6 +241,27 @@ private slots:
         QVERIFY(kUuid.match(first).hasMatch());
         r.remake();
         QCOMPARE(r.settings->deviceId(), first);
+    }
+    void infoPhotoUrl()
+    {
+        Rig r;
+        const CallArea c = r.area(kEast);
+        r.at(c.centroid.lat, c.centroid.lon);
+        const QString id = r.log->logCatch();
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString()); // no photo dir set
+        r.log->setPhotoDir(r.tmp.path() + "/photos");
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString());
+        Catch with = *r.cstore->get(id);
+        with.hasPhoto = true;
+        with.photoVersion = "v1";
+        QVERIFY(r.cstore->save(with));
+        r.log->reload();
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString()); // version known, file not there yet
+        PhotoFiles(r.tmp.path() + "/photos").write(id, "v1", QByteArray("\xFF\xD8", 2));
+        QCOMPARE(r.log->info(id).value("photo").toString(), QUrl::fromLocalFile(r.tmp.path() + "/photos/" + id + "/v1.jpg").toString());
+        QVERIFY(r.log->info(id).value("photo").toString().startsWith("file://"));
+        QVERIFY(r.log->remove(id)); // deleting the catch takes its files
+        QVERIFY(!PhotoFiles(r.tmp.path() + "/photos").has(id, "v1"));
     }
     void infoTexts()
     {

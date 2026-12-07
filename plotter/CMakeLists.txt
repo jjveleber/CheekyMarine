@@ -64,6 +64,7 @@ add_library(plottercore STATIC
     src/core/Firestore.cpp
     src/core/SyncCore.cpp
     src/core/SyncStore.cpp
+    src/core/PhotoFiles.cpp
     src/core/AccountSession.cpp
     src/core/SyncEngine.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
@@ -130,6 +131,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_syncstore tests/tst_syncstore.cpp)
     plotter_add_test(tst_accountsession tests/tst_accountsession.cpp)
     plotter_add_test(tst_syncengine tests/tst_syncengine.cpp)
+    plotter_add_test(tst_photofiles tests/tst_photofiles.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
