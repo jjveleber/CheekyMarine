@@ -585,9 +585,15 @@ Item {
             alert: page.callOn && page.call.chipAlert
         }
         // After a fish button tap: the logged time, or the alert look when nothing was logged.
+        // Centered, or left of the catch sheet when that is open (the sheet would cover it).
         CallChip {
             objectName: "catchToast"
-            anchors.horizontalCenter: parent.horizontalCenter
+            x: {
+                const center = (chipsColumn.width - width) / 2
+                if (!catchSheet.visible) return center
+                return Math.max(cornerArea.x - chipsColumn.x,
+                                Math.min(center, catchSheet.x - page.margin - width - chipsColumn.x))
+            }
             visible: page.catchToastText !== ""
             text: page.catchToastText
             alert: page.catchToastAlert

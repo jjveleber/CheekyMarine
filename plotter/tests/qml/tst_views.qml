@@ -2635,6 +2635,27 @@ TestCase {
         verify(!ais.visible, "an area tap closes the AIS sheet")
     }
 
+    // The toast after a fish tap stays clear of the catch sheet it opens.
+    function test_catchToastClearOfSheet_data() { return H.sizes().slice(0, 2) }
+    function test_catchToastClearOfSheet(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        page.wakeChip() // the call chip shows too
+        const sheet = logOne(main)
+        const toast = item(main, "catchToast")
+        verify(toast.visible)
+        waitForRendering(page)
+        verify(!H.overlaps(toast, sheet, page), JSON.stringify(H.box(toast, page)) + " overlaps the sheet "
+               + JSON.stringify(H.box(sheet, page)))
+        const t = H.box(toast, page), a = H.box(item(main, "cornerArea"), page)
+        verify(t.x >= a.x - 0.5 && t.y >= a.y - 0.5, "inside the corner area: " + JSON.stringify(t))
+        const slots = H.findAll(page, it => it.objectName.startsWith("slot-") && it.visible)
+        verify(slots.length > 0, "the view has slots")
+        for (const o of slots.concat([item(main, "catchButton"), item(main, "callChip")]))
+            if (o.visible)
+                verify(!H.overlaps(toast, o, page), JSON.stringify(t) + " overlaps " + o.objectName + " " + JSON.stringify(H.box(o, page)))
+    }
+
     // Delete's confirm row on the next page shows that page at once. A sheet 76 mm wide (narrower
     // than the 1024x600 one) wraps the confirm row, so it starts a page of its own.
     function test_deleteConfirmShowsItsPage() {
