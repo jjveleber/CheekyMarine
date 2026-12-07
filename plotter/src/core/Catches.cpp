@@ -150,6 +150,7 @@ QString CatchLog::logCatch()
     m_live.append(c);
     std::stable_sort(m_live.begin(), m_live.end(), [](const Catch& a, const Catch& b) { return a.time < b.time; });
     emit catchesChanged();
+    emit edited();
     return c.id;
 }
 
@@ -164,6 +165,7 @@ bool CatchLog::edit(const QString& id, const std::function<bool(Catch&)>& change
     if (c.deleted) m_live.removeAt(i);
     else m_live[i] = c;
     emit catchesChanged();
+    emit edited();
     return true;
 }
 
@@ -195,6 +197,12 @@ bool CatchLog::remove(const QString& id)
         c.deleted = true;
         return true;
     });
+}
+
+void CatchLog::reload()
+{
+    m_live = m_store.live();
+    emit catchesChanged();
 }
 
 QString CatchLog::newestId() const { return m_live.isEmpty() ? QString() : m_live.last().id; }

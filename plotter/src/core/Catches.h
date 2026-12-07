@@ -66,9 +66,13 @@ public:
     Q_INVOKABLE bool setOutcome(const QString& id, const QString& outcome); // "" clears
     Q_INVOKABLE bool remove(const QString& id);                             // tombstone
     Q_INVOKABLE QString newestId() const;                                   // "" when none
+    // Re-reads the live catches from the store (after sync wrote to it) and emits catchesChanged,
+    // never edited.
+    void reload();
 
 signals:
-    void catchesChanged(); // after every committed create, edit or delete
+    void catchesChanged(); // after every committed create, edit or delete, and after reload()
+    void edited();         // after a create, edit or delete by the user (not after reload()): sync trigger
 
 private:
     int indexOf(const QString& id) const;

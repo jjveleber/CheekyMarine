@@ -308,6 +308,35 @@ private slots:
         const QString b = r.log->logCatch();
         QCOMPARE(r.log->newestId(), b);
     }
+    void editedOnlyOnUserEdits()
+    {
+        Rig r;
+        r.at(47.7455, -122.4396);
+        QSignalSpy edited(r.log.get(), &CatchLog::edited);
+        QSignalSpy changed(r.log.get(), &CatchLog::catchesChanged);
+        const QString id = r.log->logCatch();
+        QCOMPARE(edited.count(), 1);
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->setSpecies(id, "Coho"));
+        QCOMPARE(edited.count(), 2);
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->setOutcome(id, "released"));
+        QCOMPARE(edited.count(), 3);
+        // A write behind the log's back, then reload: catchesChanged yes, edited no.
+        Catch c = *r.cstore->get(id);
+        c.species = "Chum";
+        c.updatedAt += 10;
+        QVERIFY(r.cstore->save(c));
+        edited.clear();
+        changed.clear();
+        r.log->reload();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(edited.count(), 0);
+        QCOMPARE(r.log->live().first().species, QStringLiteral("Chum"));
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->remove(id));
+        QCOMPARE(edited.count(), 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstCatches)
