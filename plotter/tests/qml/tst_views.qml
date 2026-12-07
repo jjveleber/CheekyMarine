@@ -80,6 +80,8 @@ TestCase {
         property var areaAts: []         // areaAt calls: [lat, lon]
         function areaAt(lat, lon) { areaAts.push([lat, lon]); return areaHit }
         function areaForSheet() { return sheetArea }
+        signal changed()                 // a new call loaded
+        signal timeChanged()             // the chosen time or the fields moved
         property var sheetPatch: ({})    // fields sheet() answers in place of its own
         function sheet(id) {
             return Object.assign({ title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
@@ -1685,6 +1687,53 @@ TestCase {
         compare(item(main, "areaPageLabel").text, "1 of " + pages)
     }
 
+    // Issue #155: a tap or a hold on the sheet body, here over a covered Area slot, reaches no map
+    // or page handler: no plain tap, no AIS pick, no area opened, no slot hold. Mouse and touch.
+    function test_sheetBodySwallowsTaps_data() { return H.sizes().slice(0, 2) }
+    function test_sheetBodySwallowsTaps(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        fixture.draft.setSlot("BR", true, "area", 8)
+        waitForRendering(page)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const slot = item(main, "slot-BR")
+        verify(H.overlaps(slot, sheet, page), "the case: the sheet over the Area slot")
+        const plain = plainSpy(main)
+        const held = createTemporaryObject(spyComp, testCase, { target: page, signalName: "slotHeld" })
+        callStub.areaHit = "a2"
+        callStub.sheetArea = "a7"
+        chartStub.target = { mmsi: 1 }
+        const ats = callStub.areaAts.length, selects = chartStub.selects
+        // A point on the slot and inside the sheet, on none of the sheet's buttons; and one mid-body.
+        const s = H.box(slot, page), b = H.box(sheet, page)
+        const points = [sheet.mapFromItem(page, Math.max(s.x, b.x) + Units.mm(2), s.y + s.h / 2),
+                        Qt.point(Units.mm(4), sheet.height / 2)]
+        const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible)
+        for (const p of points) {
+            for (const bt of buttons) {
+                const q = H.box(bt, sheet)
+                verify(!(p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), "the point is on no button")
+            }
+            mouseClick(sheet, p.x, p.y)
+            touchEvent(main).press(0, sheet, p.x, p.y).commit()
+            touchEvent(main).release(0, sheet, p.x, p.y).commit()
+            mousePress(sheet, p.x, p.y)
+            wait(1000)
+            mouseRelease(sheet, p.x, p.y)
+        }
+        compare(plain.count, 0, "no plain tap")
+        compare(held.count, 0, "no slot hold")
+        compare(callStub.areaAts.length, ats, "no area lookup")
+        compare(chartStub.selects, selects, "no AIS pick")
+        verify(sheet.visible)
+        compare(sheet.areaId, "a1", "no other area opened")
+        compare(chartStub.callSelected, ["a1"])
+    }
+
     // Issue #155: Areas: Hide closes an open sheet, as the areas leave the chart.
     function test_hideAreasClosesSheet() {
         const main = fishMain(1024, 600)
@@ -1695,6 +1744,23 @@ TestCase {
         fixture.draft.setCall("areas", "hide")
         verify(!sheet.visible)
         compare(chartStub.callSelected, ["a1", ""])
+    }
+
+    // Issue #155: the open sheet reads the call again on changed (a new call) and timeChanged (the
+    // chosen time or own ship moved), and not otherwise.
+    function test_sheetRefreshes() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(item(main, "areaWord").text, "Fish")
+        callStub.sheetPatch = { word: "Fair" }
+        compare(item(main, "areaWord").text, "Fish", "the sheet reads on the signals only")
+        callStub.changed()
+        compare(item(main, "areaWord").text, "Fair")
+        callStub.sheetPatch = { word: "Slow", distance: "1.1 nm" }
+        callStub.timeChanged()
+        compare(item(main, "areaWord").text, "Slow")
+        compare(item(main, "areaDistance").text, "Distance: 1.1 nm")
     }
 
     // Spec 6.6: turning the call Off closes a tap-mode bar, so the fields go back to now.

@@ -164,6 +164,10 @@ Item {
             if (s) page.slotHeld(s.slotId)
         }
         // A plain tap on a live slot showing the Area field opens the sheet for the own ship's area.
+        // Order matters: the map's TapHandler (in mapArea, a child of the page) gets the same tap
+        // first, as the live slot takes no touches. On water it closes an open sheet and emits
+        // plainTap; this handler runs after it and opens the sheet, so the sheet stays open.
+        // test_areaSlotTap pins the order (the other order would open the sheet and close it).
         onTapped: (eventPoint) => {
             const s = page.slotAt(eventPoint.position)
             if (s && s.field === "area" && page.callOn) page.openArea(page.call.areaForSheet())
