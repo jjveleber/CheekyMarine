@@ -1,5 +1,6 @@
 #include "Fields.h"
 #include <QDateTime>
+#include <QLocale>
 #include <cmath>
 
 namespace {
@@ -40,6 +41,7 @@ const NameEntry kNames[] = {
     {Field::Depth, u"depth"}, {Field::Sog, u"sog"},         {Field::Stw, u"stw"},
     {Field::Cog, u"cog"},     {Field::Heading, u"hdg"},     {Field::WaterTemp, u"wtemp"},
     {Field::Position, u"pos"}, {Field::Time, u"time"},      {Field::Rpm, u"rpm"},
+    {Field::Area, u"area"},   {Field::Call, u"call"},      {Field::BottomSpeed, u"bspd"},
 };
 }  // namespace
 
@@ -81,12 +83,16 @@ QString formatValue(Field f, const VesselState& s, const UnitPrefs& p) {
         // No gnssTime and no sample time yet means nothing to show.
         if (!s.gnssTime && s.t <= 0) return kMissing;
         double secs = s.gnssTime ? *s.gnssTime : s.t;
-        return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(std::floor(secs)))
-            .toLocalTime()
-            .toString(QStringLiteral("HH:mm:ss"));
+        return QLocale::c().toString(
+            QDateTime::fromSecsSinceEpoch(static_cast<qint64>(std::floor(secs))).toLocalTime(),
+            QStringLiteral("h:mm:ss AP"));
     }
     case Field::Rpm:
         return s.rpm ? whole(*s.rpm) : kMissing;
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed:
+        return kMissing; // FishingCall formats these
     }
     return kMissing;
 }
@@ -114,6 +120,9 @@ QString unitLabel(Field f, const VesselState& s, const UnitPrefs& p) {
         return QStringLiteral("rpm");
     case Field::Position:
     case Field::Time:
+    case Field::Area:
+    case Field::Call:
+    case Field::BottomSpeed:
         return QString();
     }
     return QString();

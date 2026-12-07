@@ -7,6 +7,8 @@ Item {
     id: page
     required property QtObject settings // Settings
     property real rightInset: 0         // the tab bar strip over the page's right edge
+    property QtObject call: null        // FishingCall: the cached call's generated time
+    property QtObject fetcher: null     // CallFetcher; null: no Fishing call block
     signal showAbout()
 
     objectName: "settingsPage"
@@ -16,6 +18,7 @@ Item {
     readonly property real metresPerUnit: depthUnit === "m" ? 1 : depthUnit === "fm" ? 1.8288 : 0.3048
 
     property string depthError: ""
+    property string callUrlError: ""
 
     function choiceLabel(choices, value) {
         for (const c of choices) if (c.value === value) return c.label
@@ -37,6 +40,15 @@ Item {
         return depthUnit === "ft" ? Math.round(v) + " ft" : v.toFixed(1) + " " + depthUnit
     }
     function round4(x) { return Math.round(x * 10000) / 10000 }
+
+    // "Oct 25 4:07 PM" in local time, or `none` for a missing or invalid time.
+    readonly property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    function callTime(d, none) {
+        if (!d || isNaN(d.getTime())) return none
+        const two = n => (n < 10 ? "0" : "") + n
+        return monthNames[d.getMonth()] + " " + d.getDate() + " " + (d.getHours() % 12 || 12) + ":" + two(d.getMinutes())
+               + (d.getHours() < 12 ? " AM" : " PM")
+    }
 
     // Why Settings refused the depths (Settings::depthsProblem), worded in the current depth unit.
     function problemText(p) {
@@ -114,6 +126,7 @@ Item {
         }
     }
     component ChoiceRow: BigButton {
+        property int wrapMode: Text.NoWrap // a long value wraps (up to 3 lines) instead of eliding
         width: column.width
         contentItem: Label {
             text: parent.text
@@ -121,6 +134,8 @@ Item {
             font: parent.font
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
+            wrapMode: parent.wrapMode
+            maximumLineCount: parent.wrapMode === Text.NoWrap ? 1 : 3
         }
     }
 
@@ -281,6 +296,74 @@ Item {
                     }
                 }
             }
+            // Fishing call (spec 6.7): the wa-creel download. Per-view settings are in Setup.
+            Column {
+                visible: page.fetcher !== null
+                width: column.width
+                spacing: Units.mm(2)
+                Label {
+                    text: "Fishing call"
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4.5)
+                    font.bold: true
+                }
+                Label {
+                    objectName: "callLastCheck"
+                    text: "Last check: " + page.callTime(page.fetcher ? page.fetcher.lastCheck : null, "Never")
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                }
+                Label {
+                    objectName: "callGenerated"
+                    text: "Call from: " + page.callTime(page.call ? page.call.generated : null, "None yet")
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                }
+                BigButton {
+                    objectName: "callUpdateNow"
+                    width: Units.mm(40)
+                    text: page.fetcher && page.fetcher.busy ? "Checking..." : "Update now"
+                    enabled: !(page.fetcher && page.fetcher.busy)
+                    onClicked: page.fetcher.updateNow()
+                }
+                Label {
+                    objectName: "callResult"
+                    visible: text !== ""
+                    width: column.width
+                    text: page.fetcher ? page.fetcher.lastResult : ""
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    spacing: Units.mm(2)
+                    ChoiceRow {
+                        objectName: "row-callBaseUrl"
+                        wrapMode: Text.WrapAnywhere
+                        width: column.width - urlDefault.width - parent.spacing
+                        text: "Base URL: " + page.settings.callBaseUrl
+                        onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
+                    }
+                    // The keyboard has no ":", "/" or ".": this puts the shipped URL back.
+                    BigButton {
+                        id: urlDefault
+                        objectName: "callBaseUrlDefault"
+                        width: Units.mm(25)
+                        text: "Default"
+                        onClicked: { page.callUrlError = ""; page.settings.resetCallBaseUrl() }
+                    }
+                }
+                Label {
+                    objectName: "callBaseUrlError"
+                    visible: page.callUrlError !== ""
+                    width: column.width
+                    text: page.callUrlError
+                    color: Theme.text
+                    font.pixelSize: Units.mm(4)
+                    font.bold: true
+                    wrapMode: Text.WordWrap
+                }
+            }
             ChoiceRow {
                 objectName: "aboutButton"
                 text: "About"
@@ -337,6 +420,16 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    Keyboard {
+        id: keyboard
+        rightInset: page.rightInset
+        onAccepted: (text) => {
+            const url = text.trim()
+            page.settings.callBaseUrl = url
+            page.callUrlError = page.settings.callBaseUrl === url ? "" : "Not a valid http or https URL"
         }
     }
 

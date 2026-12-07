@@ -1,7 +1,7 @@
 name: CI
 
 # Also called by release.yml, so a release always runs the tests (including the
-# vcan guard) and builds the tarballs it publishes.
+# vcan guard) and builds the tarball it publishes.
 on:
   push:
   pull_request:

@@ -94,10 +94,10 @@ void MapLibreChartPort::setGeoJson(const QString& source, const QJsonObject& fea
 
 void MapLibreChartPort::addImage(const QString& id, const QImage& image) { m_item.map().addImage(id, image); }
 
-void MapLibreChartPort::addLayer(const QJsonObject& layer) {
+void MapLibreChartPort::addLayer(const QJsonObject& layer, const QString& beforeId) {
     QJsonObject params = layer;
     params.remove(QStringLiteral("id"));
-    m_item.map().addLayer(layer.value(QStringLiteral("id")).toString(), params.toVariantMap()); // on top
+    m_item.map().addLayer(layer.value(QStringLiteral("id")).toString(), params.toVariantMap(), beforeId); // "" = on top
 }
 
 void MapLibreChartPort::setCamera(double lat, double lon, double zoom, double bearingDeg) {
@@ -114,6 +114,11 @@ double MapLibreChartPort::viewportHeight() const { return m_item.height(); }
 
 QPointF MapLibreChartPort::toScreen(double lat, double lon) const {
     return m_item.map().pixelForCoordinate(QMapLibre::Coordinate(lat, lon));
+}
+
+LatLon MapLibreChartPort::toCoordinate(QPointF px) const {
+    const QMapLibre::Coordinate c = m_item.map().coordinateForPixel(px);
+    return {c.first, c.second};
 }
 
 QRectF MapLibreChartPort::visibleBounds() const {
@@ -142,6 +147,8 @@ MapLibreChartMap::MapLibreChartMap(QQuickItem* parent) : QQuickItem(parent), m_p
         if (change == QMapLibre::Map::MapChangeRegionIsChanging || change == QMapLibre::Map::MapChangeRegionDidChange
             || change == QMapLibre::Map::MapChangeRegionDidChangeAnimated)
             emit m_port.cameraChanged();
+        if (change == QMapLibre::Map::MapChangeRegionDidChange || change == QMapLibre::Map::MapChangeRegionDidChangeAnimated)
+            emit regionChanged();
     });
     connect(m_map.get(), &QMapLibre::Map::mapLoadingFailed, this,
             [](QMapLibre::Map::MapLoadingFailure f, const QString& reason) {

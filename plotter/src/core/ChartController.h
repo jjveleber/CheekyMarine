@@ -125,6 +125,20 @@ public:
     void selectMmsi(quint32 mmsi) { m_selectedMmsi = mmsi; refreshSelection(); }
     QVariantMap aisSelection() const { return m_aisSelection; }
 
+    // Fishing call areas (spec 6.4): FishingCall::areasGeoJson(). Drawn from the first call on, kept and
+    // re-added after every style load, below the style's seabed-cmecs layer.
+    void setCallAreas(const QJsonObject& featureCollection);
+    // The chosen step (FishingCall::step); -1 = no call for that time, the areas are grey. Only the fill
+    // and line colors change.
+    Q_INVOKABLE void setCallStep(int step);
+    // The view's call map (on, areas, fill, night, ...). on=false or areas=hide hides the layers; kept
+    // and re-applied after a palette change or style reload.
+    Q_INVOKABLE void setCallStyle(const QVariantMap& viewCall);
+    // The area with the selection outline; "" = none.
+    Q_INVOKABLE void setCallSelected(const QString& areaId);
+    // {lat, lon} at a screen position in item pixels.
+    Q_INVOKABLE QVariantMap coordinateAt(QPointF px) const;
+
 signals:
     void modeChanged();
     void orientationChanged();
@@ -147,6 +161,9 @@ private:
     void applyTrackStyle();
     void refreshSelection();
     void applyCamera();
+    QList<QJsonObject> callLayers() const;
+    void addCallLayers();
+    void applyCallStyle();
     void updateNotice();
 
     ChartMap& m_map;
@@ -187,6 +204,10 @@ private:
     QList<qint64> m_writeTimesUs;
     quint32 m_selectedMmsi = 0;
     QVariantMap m_aisSelection;
+    std::optional<QJsonObject> m_callAreas; // none until setCallAreas
+    int m_callStep = -1;
+    QVariantMap m_callStyle;
+    QString m_callSelected;
 };
 
 // Draws `tracks` on `chart` now and whenever its finished or active lines change. Both must outlive

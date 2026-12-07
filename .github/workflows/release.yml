@@ -16,7 +16,7 @@ jobs:
         run: scripts/check-version-tag.sh "${GITHUB_REF_NAME}"
 
   # The CI workflow: the test job (with the vcan guard) and build-release.yml, which
-  # uploads the "release" artifact (both tarballs and SHA256SUMS).
+  # uploads the "release" artifact (the tarball and SHA256SUMS).
   ci:
     needs: version
     uses: ./.github/workflows/ci.yml

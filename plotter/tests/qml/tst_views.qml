@@ -30,8 +30,12 @@ TestCase {
         property var zooms: [] // zoomBy calls: log2 deltas
         property var target: undefined // what targetAt resolves
         function targetAt(p, r) { return target }
-        function selectAt(p, r) {}
+        function selectAt(p, r) { selects++ }
         function clearTarget() { aisSelection = ({}) }
+        property int selects: 0 // selectAt calls
+        property var callSelected: [] // setCallSelected calls: area ids
+        function setCallSelected(id) { callSelected.push(id) }
+        function coordinateAt(p) { return { lat: 48.0 + p.y / 1000, lon: -122.0 + p.x / 1000 } }
         function zoomIn() {}
         function zoomOut() {}
         function zoomBy(d) { zooms.push(d) }
@@ -53,6 +57,60 @@ TestCase {
             function scaleBy(f, p) { scales.push(f) }
         }
     }
+    // The FishingCall surface the chart page reads (Task 6): a day from 05:00 to 21:00 in 15 min
+    // steps, the call covering 06:00 to 18:00; the invokables record their calls.
+    QtObject {
+        id: callStub
+        property bool hasCall: true
+        property int step: 4
+        property var chosen: new Date(2026, 5, 1, 9, 0)
+        property bool atNow: true
+        property bool barOpen: false
+        property var day: ({})
+        property string chip: "Call from 6:12 AM, good to 9:30 PM"
+        property bool chipAlert: false
+        property var chooses: []
+        property var stepsBy: []
+        property int backToNows: 0
+        function choose(ms) { chooses.push(ms) }
+        function stepBy(n) { stepsBy.push(n) }
+        function backToNow() { backToNows++ }
+        property string areaHit: ""      // what areaAt answers
+        property string sheetArea: ""    // what areaForSheet answers
+        property var areaAts: []         // areaAt calls: [lat, lon]
+        function areaAt(lat, lon) { areaAts.push([lat, lon]); return areaHit }
+        function areaForSheet() { return sheetArea }
+        signal changed()                 // a new call loaded
+        signal timeChanged()             // the chosen time or the fields moved
+        property var sheetPatch: ({})    // fields sheet() answers in place of its own
+        function sheet(id) {
+            return Object.assign({ title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
+                     bait: "Strong, fading", depth: "40 to 90 ft east", best: "6:00 AM to 9:00 AM, peak 7:30 AM",
+                     distance: "0.4 nm", strip: ["#2e9c4b", "#aaaaaa", "#2e9c4b", "#c44", "#2e9c4b"], stripIndex: 2 }, sheetPatch)
+        }
+        function reset() {
+            areaHit = ""
+            sheetArea = ""
+            areaAts = []
+            sheetPatch = ({})
+            const start = new Date(2026, 5, 1, 5, 0).getTime()
+            const steps = []
+            for (let i = 0; i <= 64; ++i) {
+                const t = start + i * 15 * 60000
+                const inCall = i >= 4 && i <= 52
+                steps.push({ t: t, label: Qt.formatTime(new Date(t), "HH:mm"), count: inCall ? i % 7 : 0, inCall: inCall })
+            }
+            day = { start: start, end: start + 64 * 15 * 60000, dawn: start + 30 * 60000, dusk: start + 15 * 3600000,
+                    tomorrow: false, nowIndex: 16, steps: steps, lookingAt: "Now \u00B7 9:00 AM" }
+            chosen = new Date(2026, 5, 1, 9, 0)
+            barOpen = false
+            chip = "Call from 6:12 AM, good to 9:30 PM"
+            chipAlert = false
+            chooses = []
+            stepsBy = []
+            backToNows = 0
+        }
+    }
     Component { id: mainComp; Main {} }
     Component { id: splashComp; Splash {} }
 
@@ -63,7 +121,11 @@ TestCase {
         chartStub.mode = "nav"
         chartStub.zooms = []
         chartStub.target = undefined
+        chartStub.selects = 0
+        chartStub.callSelected = []
         chartStub.fishAvailable = true
+        chartStub.aisSelection = ({})
+        callStub.reset()
         Units.windowWidth = 1280
         Units.windowHeight = 800
         Units.diagonalIn = 10.1
@@ -71,9 +133,9 @@ TestCase {
 
     function cleanup() { Theme.palette = "day" }
 
-    function makeMain(w, h) {
+    function makeMain(w, h, call) {
         const main = createTemporaryObject(mainComp, testCase, {
-            width: w, height: h,
+            width: w, height: h, call: call === undefined ? null : call,
             chart: chartStub, chartMap: createTemporaryObject(mapStub, testCase), paletteController: paletteStub,
             settings: fixture.settings, vessel: fixture.vessel, appInfo: fixture.appInfo,
             views: fixture.views, draft: fixture.draft,
@@ -1220,5 +1282,873 @@ TestCase {
         off.noticeShown = true
         verify(notice.text !== "", "the pack has a notice")
         verify(notice.visible)
+    }
+
+    // The Fishing view (call on, bar at the bottom, tap mode) shown, with the call stub.
+    function fishMain(w, h) {
+        const main = makeMain(w, h, callStub)
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        compare(fixture.draft.id, "shipped-fish")
+        verify(fixture.draft.call.on)
+        return main
+    }
+    // The chart page y of `it`'s top and bottom.
+    function ys(it, main) {
+        const p = it.mapToItem(item(main, "chartPage"), 0, 0)
+        return { top: p.y, bottom: p.y + it.height }
+    }
+
+    function test_barTapMode_data() { return H.sizes().slice(0, 2) }
+    function test_barTapMode(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const bar = item(main, "dayBar")
+        const map = item(main, "mapArea")
+        const clock = item(main, "callClockButton")
+        verify(!bar.visible, "tap mode: closed")
+        compare(page.callBarHeight, 0)
+        verify(clock.visible, "the clock button opens it")
+        verify(clock.width >= Units.mm(12) - 0.5 && clock.height >= Units.mm(12) - 0.5)
+        const clockIcons = H.findAll(clock, it => it.sourceSize !== undefined && it.name !== undefined)
+        compare(clockIcons.length, 1, "the clock button is an icon")
+        compare(clockIcons[0].name, "clock")
+        tryCompare(clockIcons[0], "status", Image.Ready)
+        verify(ys(clock, main).bottom <= ys(item(main, "noticeBar"), main).top + 0.5, "clock on the chart side")
+        const mapBottom = ys(map, main).bottom
+        bar.hideAfterMs = 60000 // long enough to look at it
+        mouseClick(clock)
+        verify(callStub.barOpen)
+        verify(bar.visible)
+        const dawnDusk = H.findAll(bar, it => typeof it.text === "string" && it.visible
+                                              && /^\d{1,2}:\d{2} (AM|PM)$/.test(it.text))
+        verify(dawnDusk.length >= 2, "dawn and dusk labels read like 6:12 AM")
+        verify(!clock.visible)
+        verify(page.callBarHeight > 0)
+        fuzzyCompare(bar.height, Units.mm(22), 0.5)
+        fuzzyCompare(ys(bar, main).bottom, page.height, 0.5, "the day bar at the screen edge")
+        fuzzyCompare(ys(item(main, "noticeBar"), main).bottom, ys(bar, main).top, 0.5, "the notice above the day bar")
+        fuzzyCompare(ys(map, main).bottom, mapBottom - page.callBarHeight, 0.5, "the chart inset grows by the bar")
+        H.checkBigButtons(testCase, Units, bar)
+        verify(item(main, "dayBarHide").visible, "a Hide button in tap mode")
+        bar.hideAfterMs = 50
+        tryCompare(callStub, "barOpen", false, 2000, "hidden after hideAfterMs with no touch")
+        verify(!bar.visible)
+        compare(page.callBarHeight, 0)
+        fuzzyCompare(ys(map, main).bottom, mapBottom, 0.5)
+
+        bar.hideAfterMs = 60000
+        mouseClick(clock)
+        verify(bar.visible)
+        mouseClick(item(main, "dayBarHide"))
+        verify(!callStub.barOpen, "Hide closes it at once")
+        verify(!bar.visible)
+    }
+
+    function test_barAlwaysTop() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("bar", "top")
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        const page = item(main, "chartPage")
+        const bar = item(main, "dayBar")
+        verify(bar.visible, "always mode: shown")
+        verify(callStub.barOpen, "an always-on bar keeps the chosen time")
+        verify(!item(main, "callClockButton").visible, "no clock button")
+        verify(!item(main, "dayBarHide").visible, "no Hide button")
+        fuzzyCompare(ys(bar, main).top, 0, 0.5, "the day bar at the top edge")
+        fuzzyCompare(page.callBarHeight, Units.mm(22), 0.5)
+        const top = H.byName(page, "slot-Top")
+        verify(top.visible)
+        fuzzyCompare(ys(top, main).top, ys(bar, main).bottom, 0.5, "the Top slot bar under the day bar")
+        verify(ys(H.byName(page, "slot-TL"), main).top >= ys(top, main).bottom - 0.5, "TL below both")
+        verify(ys(item(main, "mapArea"), main).top >= ys(top, main).bottom - 0.5, "the chart below both")
+        bar.hideAfterMs = 50
+        wait(200)
+        verify(bar.visible, "always mode does not hide")
+        verify(callStub.barOpen)
+    }
+
+    function test_scrubButtons() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        mouseClick(item(main, "callClockButton"))
+        const back = item(main, "scrubBack"), now = item(main, "scrubNow"), fwd = item(main, "scrubForward")
+        verify(!fwd.visible, "hidden until a tap on the track")
+        bar.scrubHideAfterMs = 60000
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        compare(callStub.chooses.length, 1, "a tap on the track picks a time")
+        for (const b of [back, now, fwd]) {
+            verify(b.visible, b.objectName)
+            verify(b.width >= Units.mm(12) - 0.5 && b.height >= Units.mm(12) - 0.5, b.objectName)
+            verify(ys(b, main).bottom <= ys(bar, main).top + 0.5, b.objectName + " above a bottom bar")
+            verify(ys(b, main).bottom <= ys(item(main, "noticeBar"), main).top + 0.5, b.objectName + " on the chart side")
+        }
+        verify(back.x < now.x && now.x < fwd.x, "<, now, > in a row")
+        const icons = H.findAll(now, it => it.sourceSize !== undefined && it.name !== undefined)
+        compare(icons.length, 1, "now is an icon")
+        compare(icons[0].name, "history")
+        tryCompare(icons[0], "status", Image.Ready)
+        mouseClick(fwd)
+        compare(callStub.stepsBy, [1])
+        mouseClick(back)
+        compare(callStub.stepsBy, [1, -1])
+        const nows = callStub.backToNows // the view switch went back to now too
+        mouseClick(now)
+        compare(callStub.backToNows, nows + 1)
+        bar.scrubHideAfterMs = 50
+        mouseClick(fwd) // a touch restarts the timer at the new length
+        tryVerify(() => !fwd.visible, 2000, "they hide after scrubHideAfterMs")
+        verify(bar.visible, "the bar stays")
+        mouseClick(item(main, "lookingAtButton"))
+        compare(callStub.backToNows, nows + 2, "Looking at goes back to now")
+    }
+
+    function test_dragMovesTime() {
+        const main = fishMain(1280, 800)
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        const y = track.height / 2
+        mousePress(track, track.width * 0.2, y)
+        for (let f = 0.3; f <= 0.81; f += 0.1) mouseMove(track, track.width * f, y)
+        mouseRelease(track, track.width * 0.8, y)
+        const c = callStub.chooses
+        verify(c.length >= 5, "choose on the press and every move: " + c.length)
+        for (let i = 1; i < c.length; ++i) verify(c[i] >= c[i - 1], "times increase")
+        verify(c[c.length - 1] > c[0])
+        const d = callStub.day
+        verify(c[0] >= d.start && c[c.length - 1] <= d.end, "inside the day window")
+        verify(chartStub.follow, "the drag did not pan the map")
+    }
+
+    function test_chipShown() {
+        const main = fishMain(1024, 600)
+        const chip = item(main, "callChip")
+        verify(chip.visible, "chip always: a fresh chip shows")
+        compare(chip.text, "Call from 6:12 AM, good to 9:30 PM")
+        verify(!chip.alert)
+        fixture.draft.setCall("chip", "stale")
+        verify(!chip.visible, "only when stale: a fresh chip hides")
+        callStub.chip = "Call from 6:12 AM is old"
+        callStub.chipAlert = true
+        verify(chip.visible, "an alert chip shows")
+        verify(chip.alert)
+        compare(chip.color, Theme.noticeBackground)
+        compare(chip.text, "Call from 6:12 AM is old")
+        const page = item(main, "chartPage")
+        const c = H.box(chip, page), area = H.box(item(main, "cornerArea"), page)
+        verify(c.y >= area.y - 0.5 && c.y + c.h <= area.y + area.h, "inside the chart area")
+    }
+
+    function test_callOffNothing() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("on", false)
+        callStub.barOpen = true
+        const page = item(main, "chartPage")
+        verify(!item(main, "dayBar").visible)
+        verify(!item(main, "callClockButton").visible)
+        verify(!item(main, "callChip").visible)
+        compare(page.callBarHeight, 0)
+        fixture.draft.setCall("barMode", "always")
+        verify(!item(main, "dayBar").visible)
+        compare(page.callBarHeight, 0)
+    }
+
+    function test_viewSwitchBackToNow() {
+        const main = makeMain(1024, 600, callStub)
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        const n = callStub.backToNows
+        verify(n >= 1, "a view switch goes back to now")
+        mouseClick(item(main, "tab-view-shipped-big"))
+        compare(callStub.backToNows, n + 1)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        compare(callStub.backToNows, n + 2)
+    }
+
+    // Area sheet and area taps (spec 6.6).
+    function areaPoint(main) {
+        const map = item(main, "mapArea")
+        return Qt.point(map.width / 4, map.height / 2)
+    }
+    function tapMap(main) {
+        const p = areaPoint(main)
+        mouseClick(item(main, "mapArea"), p.x, p.y)
+    }
+    function plainSpy(main) {
+        return createTemporaryObject(spyComp, testCase, { target: item(main, "chartPage"), signalName: "plainTap" })
+    }
+
+    function test_tapAreaOpensSheet() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        const sheet = item(main, "areaSheet")
+        verify(!sheet.visible)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        compare(sheet.areaId, "a1")
+        compare(plain.count, 0, "an area hit is not a plain tap")
+        compare(callStub.areaAts.length, 1)
+        compare(chartStub.callSelected, ["a1"])
+        compare(item(main, "areaTitle").text, "Area a1")
+        compare(item(main, "areaSubtitle").text, "Edmonds")
+        compare(item(main, "areaWord").text, "Fish")
+        compare(item(main, "areaBottom").text, "1.2 kn, rising")
+        compare(item(main, "areaDistance").text, "Distance: 0.4 nm")
+        compare(H.findAll(item(main, "areaStrip"), it => it.modelData !== undefined).length, 5, "one cell per step")
+        verify(item(main, "areaStripTick").visible)
+    }
+
+    function test_tapWaterIsPlainTap() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        callStub.areaHit = ""
+        tapMap(main)
+        compare(plain.count, 1)
+        verify(!item(main, "areaSheet").visible)
+        compare(chartStub.callSelected, [])
+    }
+
+    function test_aisBeatsArea() {
+        const main = fishMain(1024, 600)
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        chartStub.target = { mmsi: 1 }
+        tapMap(main)
+        compare(chartStub.selects, 1, "the AIS target is selected")
+        verify(!item(main, "areaSheet").visible)
+        compare(plain.count, 0)
+        compare(callStub.areaAts.length, 0)
+    }
+
+    function test_tapOutsideCloses() {
+        const main = fishMain(1024, 600)
+        const sheet = item(main, "areaSheet")
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        callStub.areaHit = ""
+        tapMap(main)
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+    }
+
+    function test_xCloses() {
+        const main = fishMain(1024, 600)
+        const sheet = item(main, "areaSheet")
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(sheet.visible)
+        const x = item(main, "areaCloseButton")
+        verify(x.width >= Units.mm(12) - 0.5 && x.height >= Units.mm(12) - 0.5)
+        mouseClick(x)
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+    }
+
+    function test_areaSlotTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setSlot("TL", true, "area", 8)
+        const page = item(main, "chartPage")
+        const slot = item(main, "slot-TL")
+        waitForRendering(page)
+        const sheet = item(main, "areaSheet")
+        callStub.sheetArea = ""
+        mouseClick(slot)
+        verify(!sheet.visible, "no area for the sheet: nothing opens")
+        callStub.sheetArea = "a7"
+        mouseClick(slot)
+        verify(sheet.visible)
+        compare(sheet.areaId, "a7")
+        compare(chartStub.callSelected, ["a7"])
+        mouseClick(item(main, "areaCloseButton"))
+        verify(!sheet.visible)
+        const held = createTemporaryObject(spyComp, testCase, { target: page, signalName: "slotHeld" })
+        hold(slot, () => held.count > 0)
+        compare(held.count, 1, "a hold still goes to the slot editor")
+        verify(!sheet.visible, "a hold does not open the sheet")
+    }
+
+    function test_sheetWidth1024() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        const page = item(main, "chartPage")
+        const map = item(main, "mapArea")
+        verify(sheet.visible)
+        verify(sheet.width <= map.width / 2 + 0.5, "at most half the chart")
+        verify(sheet.width <= Units.mm(90) + 0.5)
+        const b = H.box(sheet, page), n = H.box(item(main, "noticeBar"), page), m = H.box(map, page)
+        verify(b.x + b.w <= main.width - item(main, "tabBar").width + 0.5 || item(main, "tabBar").x >= main.width - 0.5, "left of the tab bar")
+        verify(b.y >= m.y - 0.5)
+        verify(b.y + b.h <= n.y + 0.5 || item(main, "noticeBar").height === 0, "above the notice")
+        const strip = H.box(item(main, "areaStrip"), sheet)
+        verify(strip.y + strip.h <= sheet.height, "content inside the sheet")
+    }
+
+    function test_hiddenAreasNoTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("areas", "hide")
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(plain.count, 1, "areas hidden: a plain tap")
+        compare(callStub.areaAts.length, 0)
+        verify(!item(main, "areaSheet").visible)
+        fixture.draft.setSlot("TL", true, "area", 8)
+        waitForRendering(item(main, "chartPage"))
+        callStub.sheetArea = "a7"
+        mouseClick(item(main, "slot-TL"))
+        verify(item(main, "areaSheet").visible, "the Area slot still opens it")
+        compare(item(main, "areaSheet").areaId, "a7")
+    }
+
+    // Areas at night: Hide draws no areas at night, so a tap there is a plain tap.
+    function test_nightHiddenAreasNoTap() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("night", "hide")
+        Theme.palette = "night"
+        const plain = plainSpy(main)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(plain.count, 1, "night hide: a plain tap")
+        compare(callStub.areaAts.length, 0)
+        verify(!item(main, "areaSheet").visible)
+        Theme.palette = "day"
+        tapMap(main)
+        verify(item(main, "areaSheet").visible, "by day the areas take taps again")
+    }
+
+    // Issue #155: the subtitle wraps clear of the X, as the title does.
+    function test_subtitleClearOfX_data() { return H.sizes().slice(0, 2) }
+    function test_subtitleClearOfX(data) {
+        const main = fishMain(data.w, data.h)
+        callStub.sheetPatch = { subtitle: "south flank of the bank by the old ferry dock, east side" }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const x = item(main, "areaCloseButton")
+        verify(!H.overlaps(item(main, "areaTitle"), x, sheet), "title clear of the X")
+        verify(!H.overlaps(item(main, "areaSubtitle"), x, sheet), "subtitle clear of the X")
+    }
+
+    // Issue #155: with the day bar open and Top and Bottom slot bars on, long strings do not run out
+    // of the sheet: the rows go on pages that the footer's tap buttons step through, and each row is
+    // whole on one of them. The title and subtitle stay on every page.
+    function test_sheetPagesLongContent_data() { return H.sizes().slice(0, 2) }
+    function test_sheetPagesLongContent(data) {
+        const main = fishMain(data.w, data.h)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const longText = "pushing up now, then fading off the flank by the old ferry dock as the ebb builds"
+        callStub.sheetPatch = { title: "Edge 48.998N 123.193W", subtitle: "south flank of the bank", bottom: "1.2 kn, rising to 1.8 kn",
+                                bait: longText, depth: longText, best: longText, distance: longText }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const body = item(main, "areaBody")
+        const v = H.box(body, sheet)
+        verify(v.y >= 0 && v.y + v.h <= sheet.height + 0.5, "the body inside the sheet")
+        for (const n of ["areaTitle", "areaSubtitle"]) {
+            const t = H.box(item(main, n), sheet)
+            verify(t.y >= 0 && t.y + t.h <= v.y + 0.5, n + " above the body")
+        }
+        const pages = walkPages(main, sheet)
+        if (data.w === 1024) verify(pages > 1, "the case: more than one page at 1024x600")
+        const f = H.box(item(main, "areaNext"), sheet)
+        verify(f.y + f.h <= sheet.height + 0.5, "the footer inside the sheet")
+        // A new area starts on its first page.
+        callStub.areaHit = "a2"
+        item(main, "chartPage").closeArea()
+        tapMap(main)
+        compare(item(main, "areaPageLabel").text, "1 of " + pages)
+    }
+    // Steps the open sheet through its pages from the first: each row whole on a page, none shown
+    // cut at a page's foot. Returns the page count.
+    function walkPages(main, sheet) {
+        while (item(main, "areaPrev").enabled && item(main, "areaPrev").visible) mouseClick(item(main, "areaPrev"))
+        waitForRendering(sheet)
+        const v = H.box(item(main, "areaBody"), sheet)
+        const names = ["areaSwatch", "areaBottom", "areaBait", "areaDepth", "areaBest", "areaDistance", "areaStrip"]
+        const seen = {}
+        let pages = 0
+        for (let i = 0; i < 10; ++i) {
+            ++pages
+            const shown = H.box(item(main, "areaPage"), sheet)
+            for (const n of names) {
+                const r = H.box(item(main, n), sheet)
+                if (r.y >= v.y - 0.5 && r.y + r.h <= v.y + v.h + 0.5) seen[n] = true
+                // No row shows cut in half at the page's foot.
+                if (r.y < shown.y + shown.h - 0.5 && shown.y < r.y + r.h - 0.5)
+                    verify(r.y >= shown.y - 0.5 && r.y + r.h <= shown.y + shown.h + 0.5, n + " whole or not shown on page " + pages)
+            }
+            const next = item(main, "areaNext")
+            if (!next.visible || !next.enabled) break
+            mouseClick(next)
+            waitForRendering(sheet)
+        }
+        compare(Object.keys(seen).sort(), names.slice().sort(), "every row whole on a page")
+        return pages
+    }
+
+    // Issue #155: the pages follow a refresh that moves the rows but keeps the total height (a long
+    // Bait and a short Depth trade places).
+    function test_sheetPagesFollowRefresh() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const longText = "pushing up now, then fading off the flank by the old ferry dock as the ebb builds"
+        callStub.sheetPatch = { bait: longText, depth: "40 ft" }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        waitForRendering(sheet)
+        const height = item(main, "areaPage").children[0].height
+        const starts = sheet.pageStarts.join()
+        walkPages(main, sheet)
+        callStub.sheetPatch = { bait: "Strong", depth: longText }
+        callStub.timeChanged()
+        waitForRendering(sheet)
+        fuzzyCompare(item(main, "areaPage").children[0].height, height, 0.5, "the case: the same total height")
+        verify(sheet.pageStarts.join() !== starts, "the pages moved with the rows")
+        walkPages(main, sheet)
+    }
+
+    // Issue #155: a row taller than the body (its own page) ends in "..." at the body's foot rather
+    // than being cut there.
+    function test_sheetTallRowElides() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        callStub.sheetPatch = { distance: "far off the flank by the old ferry dock as the ebb builds ".repeat(12) }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        waitForRendering(sheet)
+        const row = item(main, "areaDistance"), body = item(main, "areaBody")
+        verify(row.height <= body.height + 0.5, "the row fits the body: " + row.height + " vs " + body.height)
+        verify(row.truncated, "the row ends in an ellipsis")
+    }
+
+    // Issue #155: a tap or a hold on the sheet body, here over a covered Area slot, reaches no map
+    // or page handler: no plain tap, no AIS pick, no area opened, no slot hold. Mouse and touch.
+    function test_sheetBodySwallowsTaps_data() { return H.sizes().slice(0, 2) }
+    function test_sheetBodySwallowsTaps(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        fixture.draft.setSlot("BR", true, "area", 8)
+        waitForRendering(page)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const slot = item(main, "slot-BR")
+        verify(H.overlaps(slot, sheet, page), "the case: the sheet over the Area slot")
+        const plain = plainSpy(main)
+        const held = createTemporaryObject(spyComp, testCase, { target: page, signalName: "slotHeld" })
+        callStub.areaHit = "a2"
+        callStub.sheetArea = "a7"
+        chartStub.target = { mmsi: 1 }
+        const ats = callStub.areaAts.length, selects = chartStub.selects
+        // A point on the slot and inside the sheet, on none of the sheet's buttons; and one mid-body.
+        const s = H.box(slot, page), b = H.box(sheet, page)
+        const points = [sheet.mapFromItem(page, Math.max(s.x, b.x) + Units.mm(2), s.y + s.h / 2),
+                        Qt.point(Units.mm(4), sheet.height / 2)]
+        const onSlot = sheet.mapToItem(slot, points[0].x, points[0].y)
+        verify(onSlot.x >= 0 && onSlot.x < slot.width && onSlot.y >= 0 && onSlot.y < slot.height, "the first point is on slot-BR")
+        const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible)
+        for (const p of points) {
+            for (const bt of buttons) {
+                const q = H.box(bt, sheet)
+                verify(!(p.x >= q.x && p.x < q.x + q.w && p.y >= q.y && p.y < q.y + q.h), "the point is on no button")
+            }
+            mouseClick(sheet, p.x, p.y)
+            touchEvent(main).press(0, sheet, p.x, p.y).commit()
+            touchEvent(main).release(0, sheet, p.x, p.y).commit()
+            mousePress(sheet, p.x, p.y)
+            wait(1000)
+            mouseRelease(sheet, p.x, p.y)
+            touchEvent(main).press(0, sheet, p.x, p.y).commit()
+            wait(1000)
+            touchEvent(main).release(0, sheet, p.x, p.y).commit()
+        }
+        compare(plain.count, 0, "no plain tap")
+        compare(held.count, 0, "no slot hold")
+        compare(callStub.areaAts.length, ats, "no area lookup")
+        compare(chartStub.selects, selects, "no AIS pick")
+        verify(sheet.visible)
+        compare(sheet.areaId, "a1", "no other area opened")
+        compare(chartStub.callSelected, ["a1"])
+        // The control: the same touch tap on water outside the sheet reaches the map.
+        callStub.areaHit = ""
+        chartStub.target = undefined
+        const w = areaPoint(main), map = item(main, "mapArea")
+        touchEvent(main).press(0, map, w.x, w.y).commit()
+        touchEvent(main).release(0, map, w.x, w.y).commit()
+        compare(plain.count, 1, "a touch tap on water is a plain tap")
+        verify(!sheet.visible, "and closes the sheet")
+    }
+
+    // Issue #155: Areas: Hide closes an open sheet, as the areas leave the chart.
+    function test_hideAreasClosesSheet() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        fixture.draft.setCall("areas", "hide")
+        verify(!sheet.visible)
+        compare(chartStub.callSelected, ["a1", ""])
+        // Areas at night: Hide, and night falls.
+        fixture.draft.setCall("areas", "show")
+        fixture.draft.setCall("night", "hide")
+        tapMap(main)
+        verify(sheet.visible)
+        Theme.palette = "night"
+        verify(!sheet.visible, "night hides the areas and closes the sheet")
+        compare(chartStub.callSelected, ["a1", "", "a1", ""])
+    }
+
+    // Issue #155: the open sheet reads the call again on changed (a new call) and timeChanged (the
+    // chosen time or own ship moved), and not otherwise.
+    function test_sheetRefreshes() {
+        const main = fishMain(1024, 600)
+        callStub.areaHit = "a1"
+        tapMap(main)
+        compare(item(main, "areaWord").text, "Fish")
+        callStub.sheetPatch = { word: "Fair" }
+        compare(item(main, "areaWord").text, "Fish", "the sheet reads on the signals only")
+        callStub.changed()
+        compare(item(main, "areaWord").text, "Fair")
+        callStub.sheetPatch = { word: "Slow", distance: "1.1 nm" }
+        callStub.timeChanged()
+        compare(item(main, "areaWord").text, "Slow")
+        compare(item(main, "areaDistance").text, "Distance: 1.1 nm")
+    }
+
+    // Spec 6.6: turning the call Off closes a tap-mode bar, so the fields go back to now.
+    function test_callOffClosesBar() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        fixture.draft.setCall("on", false)
+        verify(!callStub.barOpen, "Off closes the bar and returns the chosen time to now")
+    }
+
+    // Issue #154: a tap-mode bar left open does not show open on the next view, nor after an
+    // always-mode view: every view switch closes it (an always-mode view keeps it open).
+    function test_viewSwitchClosesTapBar() {
+        const main = makeMain(1024, 600, callStub)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        fixture.draft.setCall("on", true)
+        fixture.views.saveJson(fixture.draft.toJson())
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        verify(fixture.draft.call.on, "nav has the call on too")
+        verify(!callStub.barOpen, "the tap bar does not follow to the next view")
+        verify(!bar.visible)
+        verify(item(main, "callClockButton").visible)
+
+        fixture.draft.setCall("barMode", "always")
+        fixture.views.saveJson(fixture.draft.toJson())
+        verify(callStub.barOpen, "always mode keeps it open")
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        verify(callStub.barOpen && bar.visible, "an always-mode view shows the bar")
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        verify(!callStub.barOpen, "back on a tap view the bar is closed, not the stored true")
+        verify(!bar.visible)
+    }
+
+    // Issue #154: tap bar open, then Always, then the call Off: the bar closes, so the call slots
+    // follow now.
+    function test_alwaysThenOffClosesBar() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        fixture.draft.setCall("barMode", "always")
+        verify(callStub.barOpen)
+        fixture.draft.setCall("on", false)
+        verify(!callStub.barOpen, "Off closes it")
+        fixture.draft.setCall("on", true)
+        verify(callStub.barOpen, "Always again opens it")
+        fixture.draft.setCall("barMode", "tap")
+        verify(!callStub.barOpen, "leaving Always closes it")
+    }
+
+    // Issue #154: a drag on the track keeps a tap-mode bar up, as a press does.
+    function test_dragKeepsBarUp() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        bar.hideAfterMs = 400
+        bar.scrubHideAfterMs = 400
+        const track = item(main, "dayBarTrack")
+        const y = track.height / 2
+        mousePress(track, track.width * 0.1, y)
+        for (let i = 1; i <= 8; ++i) {
+            wait(100)
+            mouseMove(track, track.width * (0.1 + i * 0.05), y)
+            verify(callStub.barOpen, "still open after " + (i * 100) + " ms of dragging")
+            verify(item(main, "scrubNow").visible, "the scrub row too")
+        }
+        mouseRelease(track, track.width * 0.5, y)
+        verify(callStub.barOpen)
+        tryCompare(callStub, "barOpen", false, 3000, "hides after the delay once the finger is up")
+    }
+
+    // Issue #154: the editor (or a hold's slot sheet) closes a tap-mode bar, so its track takes no
+    // touches while editing.
+    function test_editorClosesTapBar() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        main.editView("shipped-fish", false)
+        verify(main.editing)
+        verify(!callStub.barOpen, "the editor closes the tap bar")
+        verify(!bar.visible)
+        mouseClick(item(main, "editorCancel"))
+        verify(!main.editing)
+
+        fixture.draft.setSlot("TL", true, "sog", 8)
+        waitForRendering(item(main, "chartPage"))
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        hold(item(main, "slot-TL"), () => item(main, "chartPage").selectedSlot !== "")
+        verify(!callStub.barOpen, "a hold's slot sheet closes it too")
+    }
+
+    // Issue #154: the scrub row is centered on Recenter (the shown corner area), also with a Left
+    // or Right slot bar on.
+    function test_scrubCenteredOnRecenter_data() { return H.sizes().slice(0, 2) }
+    function test_scrubCenteredOnRecenter(data) {
+        const main = fishMain(data.w, data.h)
+        fixture.draft.setSlot("Left", true, "sog", 8)
+        chartStub.follow = false
+        const page = item(main, "chartPage")
+        waitForRendering(page)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const now = H.box(item(main, "scrubNow"), page), rec = H.box(item(main, "recenterButton"), page)
+        fuzzyCompare(now.x + now.w / 2, rec.x + rec.w / 2, 0.5, "scrub row centered on Recenter")
+    }
+
+    // Issue #154: the scrub row draws over the area and AIS sheets and takes the touch there.
+    function test_scrubOverSheets() {
+        const main = fishMain(1024, 600)
+        const page = item(main, "chartPage")
+        chartStub.follow = false
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        chartStub.aisSelection = { mmsi: "367000001", name: "SEA QUEEN", cls: "A", sog: "10.0", cog: "090",
+                                   range: "1.0", bearing: "307", posAge: "12 s" }
+        const ais = item(main, "aisSheet")
+        verify(ais.visible)
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const fwd = item(main, "scrubForward"), back = item(main, "scrubBack")
+        verify(H.overlaps(fwd, sheet, page) || H.overlaps(fwd, ais, page), "the case: a sheet over >")
+        verify(H.overlaps(back, ais, page), "the case: the AIS sheet over <")
+        mouseClick(fwd)
+        mouseClick(back)
+        compare(callStub.stepsBy, [1, -1], "the scrub buttons take the touch")
+        legendSheetCovers(main)
+    }
+    // The legend sheet still covers the day bar.
+    function legendSheetCovers(main) {
+        item(main, "chartPage").openLegend()
+        const n = callStub.chooses.length
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        compare(callStub.chooses.length, n, "the legend sheet takes the touch")
+    }
+
+    // Issue #154: the clock button stays clear of a wide bottom-left Area slot.
+    function test_clockClearOfWideBottomSlot_data() { return H.sizes().slice(0, 2) }
+    function test_clockClearOfWideBottomSlot(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        fixture.draft.setSlot("BL", true, "area", 8)
+        const bl = item(main, "slot-BL")
+        bl.formatted = "Open water"
+        bl.unit = "Nearest: west flank, 0.3 nm"
+        for (const follow of [true, false]) {
+            chartStub.follow = follow
+            waitForRendering(page)
+            const clock = item(main, "callClockButton")
+            verify(clock.visible)
+            const tag = follow ? "following: " : "Recenter shown: "
+            verify(!H.overlaps(clock, bl, page), tag + JSON.stringify(H.box(clock, page)) + " vs " + JSON.stringify(H.box(bl, page)))
+            if (!follow) verify(!H.overlaps(clock, item(main, "recenterButton"), page), tag + "clear of Recenter")
+            const c = H.box(clock, page), a = H.box(item(main, "cornerArea"), page)
+            verify(c.y >= a.y - 0.5 && c.y + c.h <= a.y + a.h + 0.5, tag + "inside the corner area")
+        }
+        // A tall bottom slot (a large two-line position) does not lift it out of the corner area or
+        // onto the top corner, the chip or the zoom buttons.
+        fixture.draft.setSlot("BL", true, "pos", 25)
+        fixture.draft.setSlot("TL", true, "depth", 25)
+        chartStub.follow = true
+        waitForRendering(page)
+        const tall = item(main, "slot-BL")
+        tall.height = item(main, "cornerArea").height * 0.95 // taller than any clamp gives, the worst case
+        waitForRendering(page)
+        const clock = item(main, "callClockButton")
+        verify(clock.visible)
+        const c = H.box(clock, page), a = H.box(item(main, "cornerArea"), page)
+        verify(c.y >= a.y - 0.5 && c.y + c.h <= a.y + a.h + 0.5, "tall slot: inside the corner area: " + JSON.stringify(c))
+        for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
+            verify(!H.overlaps(clock, item(main, n), page), "tall slot: clear of " + n + ": " + JSON.stringify(c)
+                   + " vs " + JSON.stringify(H.box(item(main, n), page)))
+    }
+
+    // Issue #154: Recenter rises above a bottom corner slot that reaches under it (floored below the
+    // top corners and the chips); with no slot or a short one it stays at the corner area's bottom.
+    // The clock button stays left of it and clear.
+    function test_recenterLift_data() { return H.sizes().slice(0, 2) }
+    function test_recenterLift(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const margin = Units.mm(1.5)
+        chartStub.follow = false
+        waitForRendering(page)
+        const rec = item(main, "recenterButton"), clock = item(main, "callClockButton")
+        const area = () => H.box(item(main, "cornerArea"), page)
+        const r = () => H.box(rec, page)
+        const unchanged = tag => {
+            fuzzyCompare(r().y + r().h, area().y + area().h, 0.5, tag + ": Recenter at the corner area's bottom")
+        }
+        const clockClear = tag => {
+            verify(clock.visible, tag + ": clock")
+            const c = H.box(clock, page)
+            verify(c.x + c.w <= r().x - margin + 0.5, tag + ": clock left of Recenter")
+            verify(!H.overlaps(clock, rec, page), tag + ": clock clear of Recenter")
+        }
+        unchanged("no slot")
+        clockClear("no slot")
+
+        fixture.draft.setSlot("BL", true, "sog", 8)
+        waitForRendering(page)
+        verify(!H.overlaps(rec, item(main, "slot-BL"), page))
+        unchanged("short BL")
+
+        const wide = id => {
+            fixture.draft.setSlot(id, true, "area", 8)
+            const s = item(main, "slot-" + id)
+            s.formatted = "Open water"
+            s.unit = "Nearest: southeast flank (2), 10.3 nm"
+            waitForRendering(page)
+            return s
+        }
+        const bl = wide("BL")
+        verify(H.box(bl, page).x + bl.width > r().x, "the case: BL reaches under Recenter")
+        verify(!H.overlaps(rec, bl, page), "wide BL: clear " + JSON.stringify(r()) + " vs " + JSON.stringify(H.box(bl, page)))
+        fuzzyCompare(r().y + r().h, H.box(bl, page).y - margin, 0.5, "wide BL: just above it")
+        clockClear("wide BL")
+        // The scrub row and the AIS free area follow the lifted Recenter.
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(clock)
+        verify(bar.visible)
+        verify(!H.overlaps(rec, bl, page), "bar open: still clear of BL")
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const now = item(main, "scrubNow")
+        verify(now.visible)
+        const row = now.parent // the scrub row: its buttons may be shorter than the row
+        fuzzyCompare(H.box(row, page).y + row.height, r().y - margin, 0.5, "the scrub row just above the lifted Recenter")
+        verify(page.aisFreeRect.y + page.aisFreeRect.height <= r().y - margin + 0.5, "the AIS free area above it")
+        mouseClick(item(main, "dayBarHide"))
+        verify(!bar.visible)
+
+        fixture.draft.setSlot("BL", false, "area", 8)
+        const br = wide("BR")
+        verify(H.box(br, page).x < r().x + r().w, "the case: BR reaches under Recenter")
+        verify(!H.overlaps(rec, br, page), "wide BR: clear " + JSON.stringify(r()) + " vs " + JSON.stringify(H.box(br, page)))
+        fuzzyCompare(r().y + r().h, H.box(br, page).y - margin, 0.5, "wide BR: just above it")
+        clockClear("wide BR")
+
+        // Too tall to clear: floored inside the corner area, below the top corner, the chip and clear
+        // of the zoom buttons.
+        fixture.draft.setSlot("BR", false, "area", 8)
+        const tall = wide("BL")
+        fixture.draft.setSlot("TL", true, "depth", 25)
+        waitForRendering(page)
+        tall.height = area().h * 0.95
+        waitForRendering(page)
+        const t = r(), a = area()
+        verify(t.y >= a.y - 0.5 && t.y + t.h <= a.y + a.h + 0.5, "tall: inside the corner area " + JSON.stringify(t))
+        verify(item(main, "callChip").visible, "the chip shows, so its floor counts")
+        for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
+            verify(!H.overlaps(rec, item(main, n), page), "tall: clear of " + n)
+        clockClear("tall")
+    }
+
+    // Issue #154: "Tomorrow" sits in the label row, clear of the shading, the bars and the other labels.
+    function test_tomorrowLabelClear_data() { return H.sizes().slice(0, 2) }
+    function test_tomorrowLabelClear(data) {
+        const d = callStub.day
+        d.tomorrow = true
+        callStub.day = d
+        const main = fishMain(data.w, data.h)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        waitForRendering(track)
+        const labels = H.findAll(track, it => typeof it.text === "string" && it.visible && it.text !== "")
+        const tomorrow = labels.filter(l => l.text === "Tomorrow")
+        compare(tomorrow.length, 1)
+        const t = H.box(tomorrow[0], track)
+        verify(t.y >= track.height - track.labelsHeight - 0.5, "under the bars and shading: " + JSON.stringify(t))
+        verify(t.x >= -0.5 && t.y + t.h <= track.height + Units.mm(1) + 0.5, "inside the bar")
+        for (const l of labels) {
+            if (l === tomorrow[0]) continue
+            verify(!H.overlaps(tomorrow[0], l, track), "clear of " + l.text)
+        }
+    }
+
+    // Issue #154: the chip fits with day words on both times, clear of the zoom buttons.
+    function test_chipTomorrowFits_data() { return H.sizes().slice(0, 2) }
+    function test_chipTomorrowFits(data) {
+        callStub.chip = "Call from yesterday 12:59 PM, good to tomorrow 12:59 PM"
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const chip = item(main, "callChip")
+        verify(chip.visible)
+        waitForRendering(page)
+        const c = H.box(chip, page), a = H.box(item(main, "cornerArea"), page)
+        verify(c.x >= a.x - 0.5 && c.x + c.w <= a.x + a.w + 0.5, "inside the chart area: " + JSON.stringify(c))
+        for (const n of ["zoomInButton", "zoomOutButton"]) verify(!H.overlaps(chip, item(main, n), page), "clear of " + n)
     }
 }

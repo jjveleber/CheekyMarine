@@ -1393,6 +1393,144 @@ TestCase {
         compare(kids[i + 1], row, "right after the Hide tab bar row")
     }
 
+    // The Fishing call block (spec 6.7): last check, the call's time, Update now with its result
+    // line, and the base URL behind the keyboard.
+    QtObject {
+        id: callFetcherStub
+        property string lastResult: "No change"
+        property var lastCheck: new Date(2026, 9, 25, 16, 7)
+        property int updates: 0
+        property bool busy: false
+        function updateNow() { updates++ }
+    }
+    QtObject {
+        id: callInfoStub
+        property var generated: new Date(2026, 9, 25, 15, 39)
+    }
+    function resetCallStubs() {
+        callFetcherStub.lastResult = "No change"
+        callFetcherStub.lastCheck = new Date(2026, 9, 25, 16, 7)
+        callFetcherStub.updates = 0
+        callFetcherStub.busy = false
+        callInfoStub.generated = new Date(2026, 9, 25, 15, 39)
+        fixture.settings.callBaseUrl = "https://wa-creel.jeremyveleber.com"
+    }
+    function test_settingsCallBlock() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        verify(page, "SettingsPage")
+        verify(H.findAll(page, it => it.text === "Fishing call" && it.visible).length === 1, "the block title")
+        compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 4:07 PM")
+        compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 3:39 PM")
+        compare(H.byName(page, "callResult").text, "No change")
+        callFetcherStub.lastCheck = new Date(2026, 9, 25, 0, 30)
+        callInfoStub.generated = new Date(2026, 9, 25, 12, 30)
+        compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 12:30 AM")
+        compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 12:30 PM")
+        callFetcherStub.lastCheck = new Date(2026, 9, 25, 16, 7)
+        callInfoStub.generated = new Date(2026, 9, 25, 15, 39)
+        callFetcherStub.lastResult = "Could not reach wa-creel"
+        compare(H.byName(page, "callResult").text, "Could not reach wa-creel")
+
+        tap(H.byName(page, "callUpdateNow"))
+        compare(callFetcherStub.updates, 1)
+
+        const row = H.byName(page, "row-callBaseUrl")
+        compare(row.text, "Base URL: https://wa-creel.jeremyveleber.com")
+        tap(row)
+        const kb = H.byName(page, "keyboard")
+        verify(kb.visible, "the keyboard")
+        compare(kb.title, "Base URL")
+        compare(kb.text, "https://wa-creel.jeremyveleber.com")
+        kb.text = "http://10.0.0.5"
+        mouseClick(H.byName(kb, "key-done"))
+        verify(!kb.visible)
+        compare(fixture.settings.callBaseUrl, "http://10.0.0.5")
+        compare(row.text, "Base URL: http://10.0.0.5")
+    }
+    function test_callCheckingShowsAndBlocks() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        const btn = H.byName(page, "callUpdateNow")
+        compare(btn.text, "Update now")
+        verify(btn.enabled)
+        callFetcherStub.busy = true
+        compare(btn.text, "Checking...")
+        verify(!btn.enabled, "no taps while a check runs")
+        tap(btn)
+        compare(callFetcherStub.updates, 0)
+        callFetcherStub.busy = false
+        compare(btn.text, "Update now")
+        verify(btn.enabled)
+    }
+    function test_callBaseUrlRefusedShowsWhy() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        const err = H.byName(page, "callBaseUrlError")
+        verify(!err.visible)
+        tap(H.byName(page, "row-callBaseUrl"))
+        const kb = H.byName(page, "keyboard")
+        kb.text = "ftp//nope"
+        ignoreWarning(new RegExp("rejected value for \"callBaseUrl\""))
+        mouseClick(H.byName(kb, "key-done"))
+        compare(fixture.settings.callBaseUrl, "https://wa-creel.jeremyveleber.com")
+        verify(err.visible)
+        compare(err.text, "Not a valid http or https URL")
+        tap(H.byName(page, "row-callBaseUrl"))
+        kb.text = "http://10.0.0.5"
+        mouseClick(H.byName(kb, "key-done"))
+        compare(fixture.settings.callBaseUrl, "http://10.0.0.5")
+        verify(!err.visible)
+    }
+    function test_callBaseUrlLongShownInFull() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        const url = "https://wa-creel.example-long-hostname.jeremyveleber.com:8443/some/long/path/segments/that/keep/going/and/going/until/it/is/over"
+        fixture.settings.callBaseUrl = url
+        const row = H.byName(page, "row-callBaseUrl")
+        compare(row.text, "Base URL: " + url)
+        const labels = H.findAll(row, it => it.text === row.text && it.truncated !== undefined)
+        verify(labels.length > 0, "row label")
+        verify(labels[0].lineCount > 1, "a long URL wraps")
+        verify(!labels[0].truncated, "the whole URL is readable")
+        verify(row.height >= Units.mm(12) - 0.5, "finger-sized")
+    }
+    function test_callBaseUrlReset() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        fixture.settings.callBaseUrl = "http://"
+        const reset = H.byName(page, "callBaseUrlDefault")
+        verify(reset, "the Default button")
+        verify(reset.width >= Units.mm(12) - 0.5 && reset.height >= Units.mm(12) - 0.5, "12 mm touch floor")
+        tap(reset)
+        compare(fixture.settings.callBaseUrl, "https://wa-creel.jeremyveleber.com")
+        compare(H.byName(page, "row-callBaseUrl").text, "Base URL: https://wa-creel.jeremyveleber.com")
+    }
+    function test_settingsCallBlockNoCallYet() {
+        resetCallStubs()
+        const page = createTemporaryObject(settingsComp, testCase,
+                                           { width: 1200, height: 800, settings: fixture.settings,
+                                             call: callInfoStub, fetcher: callFetcherStub })
+        callInfoStub.generated = new Date(NaN)
+        callFetcherStub.lastCheck = new Date(NaN)
+        compare(H.byName(page, "callLastCheck").text, "Last check: Never")
+        compare(H.byName(page, "callGenerated").text, "Call from: None yet")
+    }
+    function test_settingsNoCallBlockWithoutFetcher() {
+        const page = makeSettings()
+        verify(!H.byName(page, "callUpdateNow").visible, "no Fishing call block")
+    }
+
     function test_settingsShowsChartDepthNote() {
         const page = makeSettings()
         verify(H.findAll(page, it => it.text === "Chart depths are in feet").length === 1)
@@ -1443,7 +1581,7 @@ TestCase {
         const text = rowTexts(row)
         verify(text.indexOf("0.6 nm") >= 0, text)
         verify(text.indexOf("10 min") >= 0, text)
-        verify(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text), text)
+        verify(/\d{4}-\d{2}-\d{2} \d{1,2}:\d{2} (AM|PM)/.test(text), text)
     }
 
     function test_tracksShowHideToggle() {

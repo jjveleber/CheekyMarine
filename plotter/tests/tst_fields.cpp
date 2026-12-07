@@ -1,4 +1,5 @@
 #include "core/Fields.h"
+#include "core/Slots.h"
 #include <QtTest>
 #include <ctime>
 
@@ -123,11 +124,16 @@ private slots:
         VesselState s;
         s.gnssTime = 3661.0;  // 01:01:01 UTC on 1970-01-01
         s.t = 7200.0;
-        QCOMPARE(fv(Field::Time, s), QStringLiteral("01:01:01"));
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("1:01:01 AM"));
         s.gnssTime.reset();  // fallback to t
-        QCOMPARE(fv(Field::Time, s), QStringLiteral("02:00:00"));
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("2:00:00 AM"));
         QCOMPARE(fv(Field::Time, VesselState{}), QStringLiteral("--"));
         QCOMPARE(unitLabel(Field::Time, s, {}), QString());
+        // Midnight and noon hours read 12, not 0.
+        s.gnssTime = 30 * 60;  // 00:30 UTC
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("12:30:00 AM"));
+        s.gnssTime = 12 * 3600 + 30 * 60;  // 12:30 UTC
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("12:30:00 PM"));
     }
     void rpm() {
         VesselState s;
@@ -147,6 +153,20 @@ private slots:
             QCOMPARE(int(*r), int(all[i]));
         }
         QVERIFY(!fieldFromName(u"bogus").has_value());
+    }
+    void callFieldNames() {
+        const Field all[] = {Field::Area, Field::Call, Field::BottomSpeed};
+        const char* names[] = {"area", "call", "bspd"};
+        const char* labels[] = {"Area", "Call", "Bottom speed"};
+        const char* widest[] = {"southeast flank (2)", "Nothing yet, 100", "0.0"};
+        for (int i = 0; i < 3; ++i) {
+            QCOMPARE(fieldName(all[i]), QString::fromLatin1(names[i]));
+            QCOMPARE(fieldLabel(all[i]), QString::fromLatin1(labels[i]));
+            QCOMPARE(widestSample(all[i]), QString::fromLatin1(widest[i]));
+            QCOMPARE(formatValue(all[i], VesselState{}, {}), QStringLiteral("--"));
+            QCOMPARE(int(*fieldFromName(fieldName(all[i]))), int(all[i]));
+        }
+        QCOMPARE(int(*fieldFromName(u"bspd")), int(Field::BottomSpeed));
     }
 };
 

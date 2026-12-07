@@ -1,0 +1,84 @@
+#include "core/CallStore.h"
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+QByteArray readFixture(const char* name)
+{
+    QFile f(QStringLiteral(PLOTTER_FIXTURES "/call/") + QLatin1String(name));
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    return f.readAll();
+}
+}
+
+class TstCallStore : public QObject {
+    Q_OBJECT
+private slots:
+    void roundTrip()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QByteArray state = readFixture("state.json"), areas = readFixture("areas.json");
+        QVERIFY(!state.isEmpty() && !areas.isEmpty());
+        {
+            CallStore s(tmp.path() + QStringLiteral("/call"));
+            QVERIFY(s.saveState(state, QStringLiteral("\"etag-1\"")));
+            QVERIFY(s.saveAreas(areas, QStringLiteral("Mon, 01 Dec 2026 00:00:00 GMT")));
+            CallStore::Meta m = s.meta();
+            QCOMPARE(m.etag, QStringLiteral("\"etag-1\""));
+            QCOMPARE(m.lastModified, QStringLiteral("Mon, 01 Dec 2026 00:00:00 GMT"));
+        }
+        CallStore again(tmp.path() + QStringLiteral("/call"));
+        QCOMPARE(again.state(), std::optional<QByteArray>(state));
+        QCOMPARE(again.areas(), std::optional<QByteArray>(areas));
+        QCOMPARE(again.meta().etag, QStringLiteral("\"etag-1\""));
+        QCOMPARE(again.meta().lastModified, QStringLiteral("Mon, 01 Dec 2026 00:00:00 GMT"));
+    }
+    void badBodyKeepsOld()
+    {
+        QTemporaryDir tmp;
+        CallStore s(tmp.path());
+        const QByteArray state = readFixture("state.json"), areas = readFixture("areas.json");
+        QVERIFY(s.saveState(state, QStringLiteral("good")));
+        QVERIFY(s.saveAreas(areas, QStringLiteral("goodlm")));
+        QVERIFY(!s.saveState(state.left(state.size() / 2), QStringLiteral("bad")));
+        QCOMPARE(s.state(), std::optional<QByteArray>(state));
+        QVERIFY(!s.saveState(QByteArrayLiteral("<html>502</html>"), QStringLiteral("bad")));
+        QCOMPARE(s.state(), std::optional<QByteArray>(state));
+        QCOMPARE(s.meta().etag, QStringLiteral("good"));
+        QVERIFY(!s.saveAreas(areas.left(areas.size() / 2), QStringLiteral("bad")));
+        QVERIFY(!s.saveAreas(QByteArrayLiteral("<html>502</html>"), QStringLiteral("bad")));
+        QCOMPARE(s.areas(), std::optional<QByteArray>(areas));
+        QCOMPARE(s.meta().lastModified, QStringLiteral("goodlm"));
+    }
+    void emptyDir()
+    {
+        QTemporaryDir tmp;
+        CallStore s(tmp.path());
+        QVERIFY(!s.state().has_value());
+        QVERIFY(!s.areas().has_value());
+        const CallStore::Meta m = s.meta();
+        QVERIFY(m.etag.isEmpty() && m.lastModified.isEmpty());
+        QVERIFY(!m.areasCheckedAt.isValid() && !m.lastCheckAt.isValid());
+    }
+    void metaSurvives()
+    {
+        QTemporaryDir tmp;
+        const QDateTime a = QDateTime(QDate(2026, 12, 6), QTime(8, 30, 15), QTimeZone::UTC);
+        const QDateTime b = QDateTime(QDate(2026, 12, 6), QTime(9, 0, 1), QTimeZone::UTC);
+        {
+            CallStore s(tmp.path());
+            s.saveMeta({QStringLiteral("e"), QStringLiteral("lm"), a, b});
+        }
+        CallStore s(tmp.path());
+        const CallStore::Meta m = s.meta();
+        QCOMPARE(m.etag, QStringLiteral("e"));
+        QCOMPARE(m.lastModified, QStringLiteral("lm"));
+        QCOMPARE(m.areasCheckedAt, a);
+        QCOMPARE(m.lastCheckAt, b);
+    }
+};
+
+QTEST_APPLESS_MAIN(TstCallStore)
+#include "tst_callstore.moc"
