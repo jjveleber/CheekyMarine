@@ -217,7 +217,8 @@ void AccountSession::pollNow()
 void AccountSession::callFunction(const QString& idToken, std::function<void(Outcome, const QString&, qint64)> done)
 {
     const QByteArray body = QJsonDocument(QJsonObject{{"idToken", idToken}}).toJson(QJsonDocument::Compact);
-    post(QUrl(m_target->functionUrl), kJson, body, {}, [done = std::move(done)](const HttpGetter::Reply& r) {
+    post(QUrl(m_target->functionUrl), kJson, body, {}, [this, done = std::move(done)](const HttpGetter::Reply& r) {
+        m_offline = r.offline;
         if (!failed(r) && r.status == 403)
             return done(Outcome::NotAllowed, {}, 0);
         const QJsonObject o = obj(r);
@@ -301,7 +302,8 @@ void AccountSession::googleRefresh(std::function<void(Outcome, const QString&)> 
     post(QUrl(QStringLiteral("https://oauth2.googleapis.com/token")), kForm,
         form({{"client_id", m_target->tvClientId}, {"client_secret", m_target->tvClientSecret},
             {"refresh_token", m_googleRefresh}, {"grant_type", "refresh_token"}}),
-        {}, [done = std::move(done)](const HttpGetter::Reply& r) {
+        {}, [this, done = std::move(done)](const HttpGetter::Reply& r) {
+            m_offline = r.offline;
             const QJsonObject o = obj(r);
             if (!failed(r) && r.status == 200 && !o.value("id_token").toString().isEmpty())
                 return done(Outcome::Ok, o.value("id_token").toString());
@@ -314,6 +316,7 @@ void AccountSession::googleRefresh(std::function<void(Outcome, const QString&)> 
 void AccountSession::startRefresh()
 {
     m_refreshing = true;
+    m_offline = false;
     const int gen = m_gen;
     if (fresh(m_appCheckExpMs, m_appCheck))
         return refreshFirebase();
@@ -344,6 +347,7 @@ void AccountSession::refreshFirebase()
         {{"X-Firebase-AppCheck", m_appCheck.toUtf8()}}, [this, gen](const HttpGetter::Reply& r) {
             if (gen != m_gen)
                 return;
+            m_offline = r.offline;
             const QJsonObject o = obj(r);
             if (!failed(r) && r.status == 200 && !o.value("id_token").toString().isEmpty()) {
                 m_fbIdToken = o.value("id_token").toString();

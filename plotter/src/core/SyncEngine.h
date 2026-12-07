@@ -49,6 +49,9 @@ public:
     int periodicIntervalMs() const { return m_periodic.isActive() ? m_periodic.interval() : -1; }
     // What the scheduled timer does when it fires.
     void triggerScheduled();
+    // Test seam: replaces the body of steps 3 to 7 (index 2 and up). Return what the step ended with.
+    enum class TestOutcome { Ok, Failed, Offline };
+    void setStepHook(std::function<TestOutcome(int index)> hook) { m_stepHook = std::move(hook); }
 
 signals:
     void statusChanged();
@@ -118,4 +121,5 @@ private:
     bool m_failedOffline = false, m_failedOther = false;
     QString m_error;
     bool m_ended = false;
+    std::function<TestOutcome(int)> m_stepHook;
 };

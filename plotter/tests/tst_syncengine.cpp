@@ -219,6 +219,7 @@ private slots:
         QCOMPARE(f["trackPointCount"].toObject()["integerValue"].toString(), QStringLiteral("0"));
         QCOMPARE(f["trackClearedBefore"].toObject()["integerValue"].toString(), QStringLiteral("0"));
         QVERIFY(!w.contains("updateTransforms"));
+        QCOMPARE(w["currentDocument"].toObject()["exists"].toBool(true), false); // never replaces a doc made meanwhile
         QCOMPARE(e->trackClearedBefore(), qint64(0));
     }
     void touchFailEndsPass()
@@ -421,6 +422,101 @@ private slots:
         QCOMPARE(http.sent.size(), 2); // one retry, then the pass fails
         QCOMPARE(http.sent[1].headers.value("authorization"), QByteArray("Bearer fb-id-2"));
         QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    void laterStepOfflineEndsPass()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        auto e = makeEngine(r, *s, http);
+        QList<int> ran;
+        e->setStepHook([&](int i) {
+            ran << i;
+            return i == 3 ? SyncEngine::TestOutcome::Offline : SyncEngine::TestOutcome::Ok;
+        });
+        e->syncNow();
+        QCOMPARE(ran, (QList<int>{2, 3})); // nothing after the offline step runs
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        QCOMPARE(e->pendingDelayMs(), -1);
+    }
+    void earlierFailureWinsOverLaterOffline()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        auto e = makeEngine(r, *s, http);
+        QList<int> ran;
+        e->setStepHook([&](int i) {
+            ran << i;
+            return i == 2 ? SyncEngine::TestOutcome::Failed : i == 3 ? SyncEngine::TestOutcome::Offline : SyncEngine::TestOutcome::Ok;
+        });
+        e->syncNow();
+        QCOMPARE(ran, (QList<int>{2, 3}));
+        QVERIFY(e->status() != QStringLiteral("Offline"));
+        QVERIFY(!e->status().startsWith("Last sync"));
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    void laterStepFailureStillContinues()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        auto e = makeEngine(r, *s, http);
+        QList<int> ran;
+        e->setStepHook([&](int i) {
+            ran << i;
+            return i == 3 ? SyncEngine::TestOutcome::Failed : SyncEngine::TestOutcome::Ok;
+        });
+        e->syncNow();
+        QCOMPARE(ran, (QList<int>{2, 3, 4, 5, 6}));
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    void staleTokensAndOfflineRefreshShowsOffline()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        m_now += 4'000'000; // both tokens now expired
+        acc.expect("POST", "https://oauth2.googleapis.com/token", offlineReply());
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(http.sent.isEmpty());
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        QCOMPARE(e->pendingDelayMs(), -1);
+        // A real refresh failure is still an error with the first backoff step, not a later one.
+        acc.expect("POST", "https://oauth2.googleapis.com/token", reply(500));
+        e->syncNow();
+        QVERIFY(e->status() != QStringLiteral("Offline"));
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    void newAccountGetsItsDeviceDoc()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(http.sent.size(), 4);
+        s->signOut();
+        userExists(http);
+        deviceNew(http);
+        signIn(*s, acc); // a pass runs on sign-in
+        QCOMPARE(http.sent.size(), 8);
+        QVERIFY(seq(http)[6].startsWith("GET " + kDevice));
+        QVERIFY(seq(http)[7].startsWith("PATCH " + kDevice));
     }
     void sessionEndedEndsQuietly()
     {

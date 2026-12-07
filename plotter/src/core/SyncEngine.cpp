@@ -47,6 +47,8 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     });
     connect(&m_account, &AccountSession::signedOut, this, [this] {
         m_periodic.stop();
+        m_deviceTouched = false; // the next account gets its own device doc
+        m_trackClearedBefore = 0;
         m_next.stop();
         m_nextDelayMs = -1;
         m_queued = false;
@@ -127,6 +129,17 @@ void SyncEngine::runStep(int index)
 {
     if (index >= int(steps().size()))
         return finishPass();
+    if (m_stepHook && index >= 2) {
+        const TestOutcome o = m_stepHook(index);
+        StepResult r;
+        if (o == TestOutcome::Failed) {
+            r.kind = StepResult::Failed;
+            r.error = QStringLiteral("Sync failed: test step");
+        } else if (o == TestOutcome::Offline) {
+            r.kind = StepResult::Offline;
+        }
+        return stepDone(index, r);
+    }
     (this->*steps()[index].run)([this, index](StepResult r) { stepDone(index, r); });
 }
 
@@ -142,7 +155,7 @@ void SyncEngine::stepDone(int index, const StepResult& r)
         m_failedOther = true;
         m_error = r.error;
     }
-    if (r.kind != StepResult::Ok && steps()[index].fatal)
+    if (r.kind == StepResult::Offline || (r.kind != StepResult::Ok && steps()[index].fatal))
         return finishPass();
     runStep(index + 1);
 }
@@ -188,7 +201,9 @@ void SyncEngine::call(const QByteArray& method, const QUrl& url, const QByteArra
     m_account.withHeaders([=, this](QHash<QByteArray, QByteArray> headers) {
         Answer a;
         if (headers.isEmpty()) {
-            if (m_account.state() == QStringLiteral("signedIn")) {
+            if (m_account.state() == QStringLiteral("signedIn") && m_account.offline()) {
+                a.kind = Answer::Offline;
+            } else if (m_account.state() == QStringLiteral("signedIn")) {
                 a.kind = Answer::Failed;
                 a.error = QStringLiteral("Could not refresh the account sign-in, trying again soon");
             } else {
@@ -249,7 +264,7 @@ void SyncEngine::touchUser(Done done)
             m_trackClearedBefore = 0;
             const QJsonObject fields{{"createdAt", intV(now)}, {"lastSeenAt", intV(now)}, {"trackPointCount", intV(0)},
                 {"trackClearedBefore", intV(0)}};
-            const QJsonObject body{{"writes", QJsonArray{fs::updateWrite(docName(userPath()), fields, false)}}};
+            const QJsonObject body{{"writes", QJsonArray{fs::updateWrite(docName(userPath()), fields, false, false)}}};
             return call("POST", QUrl(docs() + ":commit"), json(body), [=](const Answer& c) { done(fromAnswer(c)); });
         }
         if (a.kind != Answer::Replied || fromAnswer(a).kind != StepResult::Ok)

@@ -29,6 +29,8 @@ public:
     QString message() const { return m_message; }
     QString uid() const { return m_uid; }
     const AccountTarget* target() const { return m_target; }
+    // True when the last token refresh failed because there was no network (see withHeaders).
+    bool offline() const { return m_offline; }
 
     // Signs out first when signed in to a different project. The pointer must outlive the session.
     void setTarget(const AccountTarget* t);
@@ -89,5 +91,6 @@ private:
     int m_gen = 0; // bumps whenever a sign-in or a session ends, so late replies are dropped
     QTimer m_poll;
     bool m_refreshing = false;
+    bool m_offline = false;
     std::vector<std::function<void(Headers)>> m_waiters;
 };

@@ -419,6 +419,21 @@ private slots:
         s->withHeaders([&](QHash<QByteArray, QByteArray> h) { got = h; });
         QVERIFY(got.isEmpty());
         QCOMPARE(s->state(), QStringLiteral("signedIn"));
+        QVERIFY(s->offline());
+    }
+    void serverErrorDuringRefreshIsNotOffline()
+    {
+        FakeHttpClient http;
+        scriptSignIn(http);
+        auto s = make(http);
+        signInFully(*s);
+        http.expect("POST", "https://oauth2.googleapis.com/token", reply(500, {}));
+        s->invalidate();
+        QHash<QByteArray, QByteArray> got{{"x", "y"}};
+        s->withHeaders([&](QHash<QByteArray, QByteArray> h) { got = h; });
+        QVERIFY(got.isEmpty());
+        QCOMPARE(s->state(), QStringLiteral("signedIn"));
+        QVERIFY(!s->offline());
     }
     void signOutKeepsNothingSecret()
     {
