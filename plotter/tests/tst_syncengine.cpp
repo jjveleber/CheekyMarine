@@ -168,9 +168,10 @@ class TstSyncEngine : public QObject {
         return std::make_unique<SyncEngine>(a, http, *r.sync, *r.catches, *r.log, *r.tracks, *r.settings, r.tmp.path() + "/photos",
             [this] { return m_now; });
     }
-    void userExists(FakeHttpClient& http, qint64 cleared = 0)
+    void userExists(FakeHttpClient& http, qint64 cleared = 0, qint64 count = 0)
     {
-        http.expect("GET", kUser, reply(200, {{"fields", QJsonObject{{"trackClearedBefore", QJsonObject{{"integerValue", QString::number(cleared)}}}}}}));
+        http.expect("GET", kUser, reply(200, {{"fields", QJsonObject{{"trackClearedBefore", QJsonObject{{"integerValue", QString::number(cleared)}}},
+                                                                     {"trackPointCount", QJsonObject{{"integerValue", QString::number(count)}}}}}}));
         http.expect("PATCH", kUser + "?updateMask.fieldPaths=lastSeenAt", reply(200));
     }
     void deviceNew(FakeHttpClient& http)
@@ -196,6 +197,36 @@ class TstSyncEngine : public QObject {
         if (first)
             deviceNew(http);
         noCatches(http);
+    }
+    // A track of n stored points one second apart from startSec; returns its id.
+    static qint64 seedTrack(Rig& r, int n, qint64 startSec, int from = 0)
+    {
+        const qint64 id = from == 0 ? r.tracks->create(double(startSec)) : r.tracks->list().first().id;
+        QList<TrackPoint> pts;
+        for (int i = from; i < from + n; ++i) {
+            TrackPoint p;
+            p.t = double(startSec + i);
+            p.lat = 48.0 + i * 0.00001;
+            p.lon = -122.0;
+            pts << p;
+        }
+        r.tracks->append(id, pts);
+        return id;
+    }
+    // The user, device and catch steps of a first pass with no catches.
+    void firstPassTo(FakeHttpClient& http, qint64 cleared = 0, qint64 count = 0)
+    {
+        userExists(http, cleared, count);
+        deviceNew(http);
+        noCatches(http);
+    }
+    static HttpGetter::Reply chunkDocReply(const fs::Chunk& c)
+    {
+        return reply(200, {{"name", "x"}, {"fields", fs::chunkFields(c)}});
+    }
+    static HttpGetter::Reply statusReply(int status, const QString& code)
+    {
+        return reply(status, {{"error", QJsonObject{{"code", status}, {"status", code}}}});
     }
     static HttpGetter::Reply bodyReply(int status, const QByteArray& body)
     {
@@ -1151,6 +1182,268 @@ private slots:
         QCOMPARE(commits(http).size(), 3);
         QVERIFY(pendingIds(r).isEmpty());
         QCOMPARE(e->pending(), 0);
+    }
+
+    // ---- Task 10: boat track upload and the account cap ----
+    static qint64 chunkN(const QJsonObject& commit)
+    {
+        return commit["writes"].toArray()[0].toObject()["update"].toObject()["fields"].toObject()["n"].toObject()["integerValue"].toString().toLongLong();
+    }
+    static QString chunkName(const QJsonObject& commit)
+    {
+        return commit["writes"].toArray()[0].toObject()["update"].toObject()["name"].toString();
+    }
+    void uploadsInChunks()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        const qint64 id = seedTrack(r, 2500, 1'700'000'000);
+        for (int i = 0; i < 3; ++i)
+            http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 3);
+        QCOMPARE(chunkN(c[0]), qint64(1000));
+        QCOMPARE(chunkN(c[1]), qint64(1000));
+        QCOMPARE(chunkN(c[2]), qint64(500));
+        QCOMPARE(chunkName(c[0]), QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1/trackChunks/") + kBoat + "-1700000000");
+        QCOMPARE(chunkName(c[1]), QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1/trackChunks/") + kBoat + "-1700001000");
+        const QJsonObject w0 = c[0]["writes"].toArray()[0].toObject();
+        QCOMPARE(w0["currentDocument"].toObject()["exists"].toBool(true), false);
+        QCOMPARE(w0["updateTransforms"].toArray()[0].toObject()["setToServerValue"].toString(), QStringLiteral("REQUEST_TIME"));
+        const QJsonObject inc = c[2]["writes"].toArray()[1].toObject();
+        QCOMPARE(inc["update"].toObject()["name"].toString(), QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1"));
+        QCOMPARE(inc["updateTransforms"].toArray()[0].toObject()["fieldPath"].toString(), QStringLiteral("trackPointCount"));
+        QCOMPARE(inc["updateTransforms"].toArray()[0].toObject()["increment"].toObject()["integerValue"].toString(), QStringLiteral("500"));
+        QCOMPARE(*r.sync->uploadedTo(id), double(1'700'000'000 + 2499));
+        QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
+    }
+    void resumesFromUploadedTo()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        const qint64 id = seedTrack(r, 1500, 1'700'000'000);
+        r.sync->setUploadedTo(id, double(1'700'000'000 + 999));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 1);
+        QCOMPARE(chunkN(c[0]), qint64(500));
+        QVERIFY(chunkName(c[0]).endsWith("-1700001000"));
+        QCOMPARE(*r.sync->uploadedTo(id), double(1'700'000'000 + 1499));
+        e->syncNow(); // nothing new: no more commits
+        QCOMPARE(commits(http).size(), 1);
+    }
+    void skipsBeforeCleared()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        seedTrack(r, 300, 1'700'000'000);
+        r.sync->setValue("clearedBefore", QString::number((1'700'000'000 + 99) * 1000LL));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 1);
+        QCOMPARE(chunkN(c[0]), qint64(200));
+        QVERIFY(chunkName(c[0]).endsWith("-1700000100"));
+    }
+    void tracksGoOldestFirst()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        seedTrack(r, 10, 1'700'000'000);
+        seedTrack(r, 10, 1'600'000'000); // created later, older
+        http.expect("POST", kBase + ":commit", reply(200));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 2);
+        QVERIFY(chunkName(c[0]).endsWith("-1600000000"));
+        QVERIFY(chunkName(c[1]).endsWith("-1700000000"));
+    }
+    void lostChunkReplyResumesAtEnd()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        const qint64 base = 1'700'000'000;
+        const qint64 id = seedTrack(r, 200, base);
+        http.expect("POST", kBase + ":commit", offlineReply()); // applied on the account, reply lost
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        QVERIFY(!r.sync->uploadedTo(id).has_value() || *r.sync->uploadedTo(id) == 0.0);
+        seedTrack(r, 300, base, 200); // the track grew
+        userExists(http);
+        noCatches(http);
+        http.expect("POST", kBase + ":commit", statusReply(409, "ALREADY_EXISTS"));
+        fs::Chunk have;
+        have.deviceId = kBoat;
+        have.start = base;
+        have.end = base + 199;
+        for (int i = 0; i < 200; ++i)
+            have.points.append({double(base + i), 48.0, -122.0});
+        http.expect("GET", kUser + "/trackChunks/" + kBoat + "-1700000000", chunkDocReply(have));
+        http.expect("POST", kBase + ":commit", reply(200));
+        const int before = http.sent.size();
+        e->syncNow();
+        const QStringList got = seq(http).mid(before);
+        QCOMPARE(got.size(), 6);
+        QVERIFY(got[3].startsWith("POST " + kBase + ":commit"));
+        QVERIFY(got[4].startsWith("GET " + kUser + "/trackChunks/" + kBoat + "-1700000000"));
+        QVERIFY(got[5].startsWith("POST " + kBase + ":commit"));
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 3);
+        QCOMPARE(chunkN(c[1]), qint64(500));
+        QCOMPARE(chunkN(c[2]), qint64(300));
+        QVERIFY(chunkName(c[2]).endsWith("-1700000200"));
+        QCOMPARE(*r.sync->uploadedTo(id), double(base + 499));
+    }
+    void failedPreconditionAsBadRequestResumesToo()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        const qint64 base = 1'700'000'000;
+        const qint64 id = seedTrack(r, 50, base);
+        http.expect("POST", kBase + ":commit", statusReply(400, "FAILED_PRECONDITION"));
+        fs::Chunk have;
+        have.deviceId = kBoat;
+        have.start = base;
+        have.end = base + 49;
+        have.points.append({double(base), 48.0, -122.0});
+        http.expect("GET", kUser + "/trackChunks/" + kBoat + "-1700000000", chunkDocReply(have));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 1);
+        QCOMPARE(*r.sync->uploadedTo(id), double(base + 49));
+        QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
+    }
+    void otherBadRequestIsAFailureAndMovesOn()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        const qint64 first = seedTrack(r, 10, 1'600'000'000);
+        const qint64 second = seedTrack(r, 10, 1'700'000'000);
+        http.expect("POST", kBase + ":commit", statusReply(400, "INVALID_ARGUMENT"));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 2);
+        QVERIFY(!r.sync->uploadedTo(first).has_value() || *r.sync->uploadedTo(first) == 0.0);
+        QCOMPARE(*r.sync->uploadedTo(second), double(1'700'000'009));
+        QVERIFY(!e->status().startsWith("Last sync"));
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    void capTrimsOldest()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http, 0, 499'990);
+        seedTrack(r, 20, 1'700'000'000);
+        http.expect("POST", kBase + ":commit", reply(200)); // 20 sent: 500010
+        auto oldChunk = [&](const QString& name, int n) {
+            return QJsonObject{{"name", QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1/trackChunks/") + name},
+                {"fields", QJsonObject{{"n", QJsonObject{{"integerValue", QString::number(n)}}}}}};
+        };
+        http.expect("POST", kUser + ":runQuery", rowsReply({oldChunk("d1-100", 4), oldChunk("d2-200", 4)}));
+        http.expect("POST", kBase + ":commit", reply(200)); // -8: 500002, still over
+        http.expect("POST", kUser + ":runQuery", rowsReply({oldChunk("d1-300", 10), oldChunk("d3-400", 10)}));
+        http.expect("POST", kBase + ":commit", reply(200)); // -10: 499992, under: the second doc stays
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 3);
+        QJsonObject q;
+        for (const HttpRequest& h : http.sent)
+            if (h.url.toString().endsWith("users/uid-1:runQuery") && QJsonDocument::fromJson(h.body).object()["structuredQuery"].toObject()["from"].toArray()[0].toObject()["collectionId"] == "trackChunks")
+                q = QJsonDocument::fromJson(h.body).object()["structuredQuery"].toObject();
+        QCOMPARE(q["limit"].toInt(), 50);
+        QCOMPARE(q["orderBy"].toArray()[0].toObject()["field"].toObject()["fieldPath"].toString(), QStringLiteral("start"));
+        QCOMPARE(q["orderBy"].toArray()[0].toObject()["direction"].toString(), QStringLiteral("ASCENDING"));
+        QVERIFY(!q.contains("where"));
+        const QString pre = QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1/trackChunks/");
+        const QJsonArray w1 = c[1]["writes"].toArray();
+        QCOMPARE(w1.size(), 3);
+        QCOMPARE(w1[0].toObject()["delete"].toString(), pre + "d1-100");
+        QCOMPARE(w1[1].toObject()["delete"].toString(), pre + "d2-200");
+        QCOMPARE(w1[2].toObject()["updateTransforms"].toArray()[0].toObject()["increment"].toObject()["integerValue"].toString(), QStringLiteral("-8"));
+        const QJsonArray w2 = c[2]["writes"].toArray();
+        QCOMPARE(w2.size(), 2);
+        QCOMPARE(w2[0].toObject()["delete"].toString(), pre + "d1-300");
+        QCOMPARE(w2[1].toObject()["updateTransforms"].toArray()[0].toObject()["increment"].toObject()["integerValue"].toString(), QStringLiteral("-10"));
+        QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
+    }
+    void underCapSendsNoScan()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http, 0, 499'980);
+        seedTrack(r, 20, 1'700'000'000);
+        http.expect("POST", kBase + ":commit", reply(200)); // exactly 500000: not over
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(http.sent.size(), 6); // user get+patch, device get+patch, catches query, one commit: no scan
+        QCOMPARE(seq(http).last(), "POST " + kBase + ":commit");
+    }
+    void localDeleteNoRemoteCall()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        auto e = makeEngine(r, *s, http);
+        const qint64 id = seedTrack(r, 10, 1'700'000'000);
+        double now = 5000;
+        TrackRecorder rec(*r.tracks, *r.settings, [&] { return now; });
+        TracksController ctl(*r.tracks, rec);
+        ctl.remove(id);
+        QVERIFY(r.tracks->list().isEmpty());
+        QCOMPARE(http.sent.size(), 0);
+    }
+    void laterStepFailureContinues()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassTo(http);
+        seedPhoto(r, "c1", "v1");
+        http.expect("GET", kPhoto, bodyReply(403, "{}"));
+        const qint64 id = seedTrack(r, 10, 1'700'000'000);
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 1); // the photo failure did not stop the track push
+        QCOMPARE(*r.sync->uploadedTo(id), double(1'700'000'009));
+        QCOMPARE(e->pendingDelayMs(), 60'000);
     }
 };
 

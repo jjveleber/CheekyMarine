@@ -2,6 +2,7 @@
 #include "core/AccountSession.h"
 #include "core/HttpClient.h"
 #include "core/Catches.h"
+#include "core/Firestore.h"
 #include "core/PhotoFiles.h"
 #include <QByteArray>
 #include <QObject>
@@ -102,6 +103,12 @@ private:
     void pushTracks(Done done);
     void pullTracks(Done done);
 
+    // Step 6 (spec 6.5): each track's chunks after its uploaded_to, then the account cap.
+    void pushTrackFrom(std::shared_ptr<QList<qint64>> ids, int ti, StepResult firstFailure, Done done);
+    void pushChunkFrom(std::shared_ptr<QList<qint64>> ids, int ti, std::shared_ptr<QList<fs::Chunk>> chunks, int ci,
+        StepResult firstFailure, Done done);
+    void trimCap(StepResult firstFailure, Done done);
+
     // Step 4: pull the account's catches (paged by serverUpdatedAt), then push the pending ones.
     void pullCatchPage(Done done, bool changed);
     bool mergeRemoteCatch(const Catch& rec); // true when the local row changed
@@ -128,6 +135,7 @@ private:
     bool m_queued = false;
     bool m_deviceTouched = false;
     qint64 m_trackClearedBefore = 0;
+    qint64 m_trackPointCount = 0; // the account's count: as the user touch read it, plus what this run sent or trimmed
     QString m_status;
     bool m_failedOffline = false, m_failedOther = false;
     QString m_error;

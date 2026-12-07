@@ -13,6 +13,7 @@
 #include <QUrlQuery>
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace {
 QJsonObject intV(qint64 n) { return {{"integerValue", QString::number(n)}}; }
@@ -34,6 +35,8 @@ qint64 msOf(const QJsonValue& tv)
     return 0;
 }
 constexpr int kCatchPage = 300;
+constexpr qint64 kAccountTrackCap = 500000;
+constexpr int kCapScan = 50;
 
 // A remote tombstone carries only id, deviceId, updatedAt and deleted: put it on the local row, which keeps
 // its other columns (a bare tombstone would break the NOT NULL columns of an existing row).
@@ -62,6 +65,7 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_periodic.stop();
         m_deviceTouched = false; // the next account gets its own device doc
         m_trackClearedBefore = 0;
+        m_trackPointCount = 0;
         m_next.stop();
         m_nextDelayMs = -1;
         m_queued = false;
@@ -275,6 +279,7 @@ void SyncEngine::touchUser(Done done)
     call("GET", QUrl(docs() + "/" + userPath()), {}, [=, this](const Answer& a) {
         if (a.kind == Answer::Replied && a.reply.status == 404) {
             m_trackClearedBefore = 0;
+            m_trackPointCount = 0;
             const QJsonObject fields{{"createdAt", intV(now)}, {"lastSeenAt", intV(now)}, {"trackPointCount", intV(0)},
                 {"trackClearedBefore", intV(0)}};
             const QJsonObject body{{"writes", QJsonArray{fs::updateWrite(docName(userPath()), fields, false, false)}}};
@@ -282,7 +287,9 @@ void SyncEngine::touchUser(Done done)
         }
         if (a.kind != Answer::Replied || fromAnswer(a).kind != StepResult::Ok)
             return done(fromAnswer(a));
-        m_trackClearedBefore = msOf(QJsonDocument::fromJson(a.reply.body).object()["fields"].toObject()["trackClearedBefore"]);
+        const QJsonObject userFields = QJsonDocument::fromJson(a.reply.body).object()["fields"].toObject();
+        m_trackClearedBefore = msOf(userFields["trackClearedBefore"]);
+        m_trackPointCount = msOf(userFields["trackPointCount"]);
         QUrl url(docs() + "/" + userPath());
         QUrlQuery q;
         q.addQueryItem("updateMask.fieldPaths", "lastSeenAt");
@@ -325,7 +332,6 @@ void SyncEngine::touchDevice(Done done)
 
 // Steps 3 to 7 are filled in by the tasks that own them (user pull, catches, photos, tracks).
 void SyncEngine::pullUser(Done done) { done({}); }
-void SyncEngine::pushTracks(Done done) { done({}); }
 void SyncEngine::pullTracks(Done done) { done({}); }
 
 // Step 5 (spec 6.4). Every live catch with a photo version and no file is fetched, one at a time. A 404 (the phone
@@ -507,5 +513,123 @@ void SyncEngine::pushCatchFrom(std::shared_ptr<QList<Catch>> list, int i, StepRe
         if (r.kind == StepResult::Offline || r.kind == StepResult::Ended)
             return stop(r);
         next(firstFailure.kind == StepResult::Ok ? r : firstFailure, changed);
+    });
+}
+
+// Step 6 (spec 6.5). Per track, oldest first: the stored points after max(uploaded_to, clearedBefore), as chunks
+// of at most 1000, each one commit (create the chunk, must not exist, plus the count increment). 200 moves
+// uploaded_to to the chunk's end. A failed precondition means an earlier pass got through and its reply was lost
+// (409 ALREADY_EXISTS or 400 FAILED_PRECONDITION, by path): GET that chunk, move uploaded_to to its end only (it may
+// hold fewer points than ours, the track having grown), and rebuild from there. Offline or an ended session stops the
+// step; any other failure is kept (the first one) and the step moves to the next track. The active track's buffered
+// points are not in the store and wait for a later pass.
+void SyncEngine::pushTracks(Done done)
+{
+    auto ids = std::make_shared<QList<qint64>>();
+    for (const TrackInfo& t : m_sync.tracksOldestFirst())
+        ids->append(t.id);
+    pushTrackFrom(ids, 0, {}, done);
+}
+
+void SyncEngine::pushTrackFrom(std::shared_ptr<QList<qint64>> ids, int ti, StepResult firstFailure, Done done)
+{
+    if (ti >= ids->size())
+        return trimCap(firstFailure, done);
+    const qint64 id = ids->at(ti);
+    const double cleared = m_sync.value(QStringLiteral("clearedBefore")).toLongLong() / 1000.0;
+    const qint64 afterSec = qint64(std::floor(std::max(m_sync.uploadedTo(id).value_or(0.0), cleared)));
+    auto chunks = std::make_shared<QList<fs::Chunk>>(
+        makeChunks(m_settings.deviceId(), m_sync.pointsAfter(id, double(afterSec)), afterSec));
+    pushChunkFrom(ids, ti, chunks, 0, firstFailure, done);
+}
+
+void SyncEngine::pushChunkFrom(std::shared_ptr<QList<qint64>> ids, int ti, std::shared_ptr<QList<fs::Chunk>> chunks, int ci,
+    StepResult firstFailure, Done done)
+{
+    if (ci >= chunks->size())
+        return pushTrackFrom(ids, ti + 1, firstFailure, done);
+    const qint64 trackId = ids->at(ti);
+    const fs::Chunk chunk = chunks->at(ci);
+    const QString chunkRel = userPath() + "/trackChunks/" + chunk.id();
+    const QJsonArray writes{fs::updateWrite(docName(chunkRel), fs::chunkFields(chunk), true, false),
+        fs::incrementWrite(docName(userPath()), QStringLiteral("trackPointCount"), chunk.points.size())};
+    auto nextTrack = [=, this](StepResult failure) { pushTrackFrom(ids, ti + 1, failure, done); };
+    call("POST", QUrl(docs() + ":commit"), json({{"writes", writes}}), [=, this](const Answer& a) {
+        const StepResult r = fromAnswer(a);
+        if (r.kind == StepResult::Ok) {
+            m_sync.setUploadedTo(trackId, double(chunk.end));
+            m_trackPointCount += chunk.points.size();
+            return pushChunkFrom(ids, ti, chunks, ci + 1, firstFailure, done);
+        }
+        const bool precondition = a.kind == Answer::Replied
+            && (a.reply.status == 409 || (a.reply.status == 400 && a.reply.body.contains("FAILED_PRECONDITION")));
+        if (!precondition) {
+            if (r.kind == StepResult::Offline || r.kind == StepResult::Ended)
+                return done(r);
+            return nextTrack(firstFailure.kind == StepResult::Ok ? r : firstFailure);
+        }
+        call("GET", QUrl(docs() + "/" + chunkRel), {}, [=, this](const Answer& g) {
+            const StepResult gr = fromAnswer(g);
+            if (gr.kind != StepResult::Ok) {
+                if (gr.kind == StepResult::Offline || gr.kind == StepResult::Ended)
+                    return done(gr);
+                return nextTrack(firstFailure.kind == StepResult::Ok ? gr : firstFailure);
+            }
+            const std::optional<fs::Chunk> have = fs::chunkFromDoc(QJsonDocument::fromJson(g.reply.body).object(), nullptr);
+            const qint64 uploaded = qint64(std::floor(m_sync.uploadedTo(trackId).value_or(0.0)));
+            if (!have || have->end <= uploaded) { // no way forward: would ask for the same chunk again
+                StepResult bad;
+                bad.kind = StepResult::Failed;
+                bad.error = QStringLiteral("Sync failed: a track chunk on the account could not be read");
+                return nextTrack(firstFailure.kind == StepResult::Ok ? bad : firstFailure);
+            }
+            m_sync.setUploadedTo(trackId, double(have->end));
+            pushTrackFrom(ids, ti, firstFailure, done); // rebuild from the existing chunk's end
+        });
+    });
+}
+
+// wa-creel enforceCap: while the account count is over the cap, read the oldest 50 chunks (by start, every device)
+// and delete from the front until the count would be under, in one commit with a matching negative increment.
+// Stops when under the cap, when a scan returns nothing, or on any failure (the next pass tries again).
+void SyncEngine::trimCap(StepResult firstFailure, Done done)
+{
+    if (m_trackPointCount <= kAccountTrackCap)
+        return done(firstFailure);
+    const QJsonObject query{{"structuredQuery",
+        QJsonObject{{"from", QJsonArray{QJsonObject{{"collectionId", "trackChunks"}}}},
+            {"orderBy", QJsonArray{QJsonObject{{"field", QJsonObject{{"fieldPath", "start"}}}, {"direction", "ASCENDING"}}}},
+            {"limit", kCapScan}}}};
+    auto fail = [=](const StepResult& r) { done(firstFailure.kind == StepResult::Ok ? r : firstFailure); };
+    call("POST", QUrl(docs() + "/" + userPath() + ":runQuery"), json(query), [=, this](const Answer& a) {
+        const StepResult r = fromAnswer(a);
+        if (r.kind != StepResult::Ok)
+            return (r.kind == StepResult::Offline || r.kind == StepResult::Ended) ? done(r) : fail(r);
+        QJsonArray writes;
+        qint64 left = m_trackPointCount, dropped = 0;
+        for (const QJsonValue& row : QJsonDocument::fromJson(a.reply.body).array()) {
+            const QJsonObject doc = row.toObject()["document"].toObject();
+            if (doc.isEmpty())
+                continue;
+            if (left <= kAccountTrackCap)
+                break;
+            const QJsonObject f = doc["fields"].toObject();
+            qint64 n = msOf(f["n"]);
+            if (n == 0)
+                n = f["points"].toObject()["arrayValue"].toObject()["values"].toArray().size() / 3;
+            writes.append(QJsonObject{{"delete", doc["name"].toString()}});
+            left -= n;
+            dropped += n;
+        }
+        if (writes.isEmpty())
+            return done(firstFailure); // nothing left to drop
+        writes.append(fs::incrementWrite(docName(userPath()), QStringLiteral("trackPointCount"), -dropped));
+        call("POST", QUrl(docs() + ":commit"), json({{"writes", writes}}), [=, this](const Answer& c) {
+            const StepResult cr = fromAnswer(c);
+            if (cr.kind != StepResult::Ok)
+                return (cr.kind == StepResult::Offline || cr.kind == StepResult::Ended) ? done(cr) : fail(cr);
+            m_trackPointCount -= dropped;
+            trimCap(firstFailure, done);
+        });
     });
 }
