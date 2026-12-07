@@ -1528,6 +1528,21 @@ TestCase {
         verify(chip.visible, "a touch starts the idle time again")
         tryVerify(() => !chip.visible, 2000)
 
+        // A finger held on the chart (still, then panning) keeps it up past the idle time; the
+        // idle time starts when it lifts.
+        bar.hideAfterMs = 200
+        mousePress(map, map.width / 2, map.height / 2)
+        verify(chip.visible, "shown at the press")
+        wait(400)
+        verify(chip.visible, "still shown while the finger is down")
+        mouseMove(map, map.width / 2 + Units.mm(10), map.height / 2)
+        wait(400)
+        verify(chip.visible, "still shown during a slow pan")
+        mouseRelease(map, map.width / 2 + Units.mm(10), map.height / 2)
+        wait(100)
+        verify(chip.visible, "the idle time starts at the release")
+        tryVerify(() => !chip.visible, 2000)
+
         callStub.chip = "Call from 6:12 AM is old"
         callStub.chipAlert = true
         verify(chip.visible, "an old call shows with no touch")

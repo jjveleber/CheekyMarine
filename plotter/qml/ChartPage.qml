@@ -80,8 +80,8 @@ Item {
     onEditorOpenChanged: if (editorOpen && call && !callBarAlways) call.barOpen = false
 
     // The call chip is up after a touch (issue #161): a press on the chart (a tap, pan or pinch, on
-    // the map or a live slot) shows it and restarts its idle time, the day bar's auto-hide time.
-    // A press a button takes does not reach this handler.
+    // the map or a live slot) shows it and keeps it up while the finger is down; the idle time, the
+    // day bar's auto-hide time, starts when it lifts. A press a button takes does not reach this handler.
     property bool chipAwake: false
     function wakeChip() {
         chipAwake = true
@@ -94,7 +94,10 @@ Item {
     }
     // Passive: it sees the presses the map's handlers take, and takes none.
     PointHandler {
-        onActiveChanged: if (active) page.wakeChip()
+        onActiveChanged: {
+            page.wakeChip()
+            if (active) chipTimer.stop()
+        }
     }
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
