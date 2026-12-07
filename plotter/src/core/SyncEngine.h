@@ -128,7 +128,7 @@ private:
     void pullTrackPage(Done done, std::shared_ptr<TrackPull> st);
     bool mergeRemoteCatch(const Catch& rec); // true when the local row changed
     // Step 5 (spec 6.4): one catch at a time from `list`.
-    void fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, Done done);
+    void fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, std::shared_ptr<bool> changed, Done done);
     void pushCatchFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, bool changed, Done done);
 
     AccountSession& m_account;

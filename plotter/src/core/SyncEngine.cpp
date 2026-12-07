@@ -85,8 +85,8 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
 
 int SyncEngine::pendingForSignOut() { return m_sync.pendingCount(); }
 
-// Spec 6.8. The new uid is stored LAST, so a power cut part way leaves the old uid and the next signIn runs the
-// whole reset again. Every step is safe to repeat: the photo files go first, while the rows that name them still
+// Spec 6.8. The new uid is stored LAST, so a power cut part way leaves the old uid and the next pass (startPass
+// calls this too, so a restored session is covered) runs the whole reset again. Every step is safe to repeat: the photo files go first, while the rows that name them still
 // exist, so a repeat still finds them.
 void SyncEngine::switchAccountIfNeeded(const QString& uid)
 {
@@ -165,6 +165,7 @@ void SyncEngine::startPass()
 {
     if (m_account.state() != QStringLiteral("signedIn") || !m_account.target())
         return;
+    switchAccountIfNeeded(m_account.uid()); // also covers a restored session whose uid was saved before the reset ran
     m_next.stop();
     m_nextDelayMs = -1;
     m_running = true;
@@ -514,10 +515,17 @@ void SyncEngine::fetchPhotos(Done done)
     for (const Catch& c : m_catches.live())
         if (c.hasPhoto && !c.photoVersion.isEmpty() && !m_photos.has(c.id, c.photoVersion))
             list->append(c);
-    fetchPhotoFrom(list, 0, {}, done);
+    auto changed = std::make_shared<bool>(false);
+    // One reload for the whole step (CatchLog::reload runs off photosChanged), so the open catch sheet shows each
+    // photo once the step ends.
+    fetchPhotoFrom(list, 0, {}, changed, [=, this](StepResult r) {
+        if (*changed)
+            emit photosChanged();
+        done(r);
+    });
 }
 
-void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, Done done)
+void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, std::shared_ptr<bool> changed, Done done)
 {
     while (i < list->size() && m_sync.value(QStringLiteral("photoTries:%1:%2").arg(list->at(i).id, list->at(i).photoVersion)).toInt() >= kPhotoTries)
         ++i;
@@ -532,7 +540,7 @@ void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepR
                                        + "/o/" + object + "?alt=media");
     auto countTry = [=, this] { m_sync.setValue(triesKey, QString::number(m_sync.value(triesKey).toInt() + 1)); };
     call("GET", url, {}, [=, this](const Answer& a) {
-        auto next = [=, this](StepResult failure) { fetchPhotoFrom(list, i + 1, failure, done); };
+        auto next = [=, this](StepResult failure) { fetchPhotoFrom(list, i + 1, failure, changed, done); };
         if (a.kind == Answer::Replied && a.reply.status == 404) {
             countTry();
             return next(firstFailure);
@@ -547,8 +555,7 @@ void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepR
             return next(firstFailure);
         }
         if (m_photos.write(c.id, c.photoVersion, a.reply.body)) {
-            m_log.reload(); // the open catch sheet re-reads info() and shows it
-            emit photosChanged();
+            *changed = true;
         } else {
             qWarning().noquote() << "Photo not saved:" << c.id;
         }

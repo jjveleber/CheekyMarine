@@ -1753,6 +1753,26 @@ private slots:
         QVERIFY(changed.count() >= 1); // CatchLog::reload()
         QVERIFY(r.log->live().size() == 1);
     }
+    void restoredSessionWithOtherUidResetsOnFirstPass()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc); // signed in before the engine exists: no signedIn signal reaches it (a restored session)
+        seedOtherAccount(r, "uid-old");
+        auto e = makeEngine(r, *s, http);
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-old"));
+        e->syncNow(); // the pass fails at the first touch: unscripted
+        QVERIFY(!r.catches->get("phone1").has_value());
+        QVERIFY(!r.catches->get("phone2").has_value());
+        QCOMPARE(pendingIds(r), QStringList{"boat1"});
+        QVERIFY(r.sync->remotePoints().isEmpty());
+        QCOMPARE(r.sync->value("lastCatchPull"), QString());
+        QCOMPARE(r.sync->value("lastTrackPull"), QString());
+        QCOMPARE(r.sync->value("clearedBefore"), QString());
+        QVERIFY(!r.sync->uploadedTo(r.tracks->list().first().id).has_value());
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
+    }
     void resetFinishesBeforeTheFirstRequest()
     {
         Rig r;
