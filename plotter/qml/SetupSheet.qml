@@ -183,7 +183,7 @@ Item {
                         ["bar", "Bar position", [["bottom", "Bottom"], ["top", "Top"]]],
                         ["barMode", "Bar shows", [["tap", "When tapped"], ["always", "Always"]]],
                         ["barCounts", "Counts on the bar", [["on", "On"], ["off", "Off"]]],
-                        ["chip", "Call chip", [["always", "Always"], ["stale", "Only when stale"]]]
+                        ["chip", "Call chip", [["always", "After a touch"], ["stale", "Only when stale"]]]
                     ]
                     Column {
                         id: callSetting
