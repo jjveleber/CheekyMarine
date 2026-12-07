@@ -58,6 +58,7 @@ add_library(plottercore STATIC
     src/core/CallDay.cpp
     src/core/CallStore.cpp
     src/core/CallFetcher.cpp
+    src/core/HttpClient.cpp
     src/core/FishingCall.cpp
     src/core/Catches.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
@@ -116,6 +117,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_callday tests/tst_callday.cpp)
     plotter_add_test(tst_callstore tests/tst_callstore.cpp)
     plotter_add_test(tst_callfetcher tests/tst_callfetcher.cpp)
+    plotter_add_test(tst_httpclient tests/tst_httpclient.cpp)
     plotter_add_test(tst_fishingcall tests/tst_fishingcall.cpp)
     plotter_add_test(tst_catches tests/tst_catches.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.

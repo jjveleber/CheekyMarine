@@ -2,6 +2,7 @@
 #include "CallData.h"
 #include "CallDay.h"
 #include "CallStore.h"
+#include "HttpClient.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -25,18 +26,6 @@ QUrl withPath(const QUrl& base, const QString& path)
     u.setPath(prefix + path);
     return u;
 }
-bool isOffline(QNetworkReply::NetworkError e)
-{
-    switch (e) {
-    case QNetworkReply::HostNotFoundError:
-    case QNetworkReply::NetworkSessionFailedError:
-    case QNetworkReply::UnknownNetworkError:
-    case QNetworkReply::TemporaryNetworkFailureError:
-        return true;
-    default:
-        return false;
-    }
-}
 bool ok(const HttpGetter::Reply& r) { return r.error.isEmpty() && r.status != 0; }
 }
 
@@ -59,7 +48,7 @@ void QtHttpGetter::get(const QUrl& url, const QHash<QByteArray, QByteArray>& hea
         // A 304 reports a protocol error in Qt; it is an answer here.
         if (rep->error() != QNetworkReply::NoError && r.status == 0) {
             r.error = rep->errorString();
-            r.offline = isOffline(rep->error());
+            r.offline = isOfflineError(rep->error());
         }
         rep->deleteLater();
         done(std::move(r));
