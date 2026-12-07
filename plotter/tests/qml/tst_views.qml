@@ -156,13 +156,15 @@ TestCase {
             catchesChanged()
             return true
         }
-        function newestId() { return "" }
+        property string newest: ""
+        function newestId() { return newest }
         function reset() {
             nextId = "c1"
             logs = 0
             records = ({})
             edits = []
             removed = []
+            newest = ""
         }
     }
     Component { id: mainComp; Main {} }
@@ -191,15 +193,15 @@ TestCase {
 
     function cleanup() { Theme.palette = "day" }
 
-    function makeMain(w, h, call, catchLog) {
-        const main = createTemporaryObject(mainComp, testCase, {
+    function makeMain(w, h, call, catchLog, extra) {
+        const main = createTemporaryObject(mainComp, testCase, Object.assign({
             width: w, height: h, call: call === undefined ? null : call,
             catchLog: catchLog === undefined ? null : catchLog,
             chart: chartStub, chartMap: createTemporaryObject(mapStub, testCase), paletteController: paletteStub,
             settings: fixture.settings, vessel: fixture.vessel, appInfo: fixture.appInfo,
             views: fixture.views, draft: fixture.draft,
             touchLock: fixture.touchLock, tracksController: fixture.tracksController
-        })
+        }, extra === undefined ? {} : extra))
         verify(main, "Main")
         tryCompare(main, "width", w)
         H.byName(main.contentItem, "splash").visible = false
@@ -2509,6 +2511,23 @@ TestCase {
         compare(catchStub.removed, ["c1"])
         verify(!sheet.visible)
         compare(item(main, "chartPage").sheetCatch, "")
+    }
+
+    // --sheet catch (dev aid): the newest catch's sheet opens once the Fishing view loads.
+    function test_sheetCatchOpensNewest() {
+        fixture.views.currentId = "shipped-fish"
+        catchStub.add("c3")
+        catchStub.newest = "c3"
+        const main = makeMain(1024, 600, callStub, catchStub, { sheet: "catch" })
+        const sheet = item(main, "catchSheet")
+        tryVerify(() => sheet.visible)
+        compare(sheet.catchId, "c3")
+    }
+    function test_sheetCatchWithNoCatchOpensNothing() {
+        fixture.views.currentId = "shipped-fish"
+        const main = makeMain(1024, 600, callStub, catchStub, { sheet: "catch" })
+        wait(200)
+        verify(!item(main, "catchSheet").visible)
     }
 
     function test_doneKeepsCatch() {

@@ -111,7 +111,14 @@ ApplicationWindow {
         if (wasNew && root.views.indexOf(root.idBeforeNew) >= 0) root.views.currentId = root.idBeforeNew
         root.page = "home"
     }
-    Component.onCompleted: showCurrentView()
+    Component.onCompleted: {
+        showCurrentView()
+        // Dev aid --sheet catch: the newest catch's sheet, if there is one.
+        if (root.sheet === "catch" && root.catchLog) {
+            const id = root.catchLog.newestId()
+            if (id !== "") chartPage.openCatch(id)
+        }
+    }
     // Dev aid for the --editor and --sheet options only; no user path uses it. The 300 ms is a fixed
     // delay that lets the first view load and lay out before the editor opens, so a sheet takes the
     // right half (the splash covers it for its first 5 s).
