@@ -93,7 +93,7 @@ Item {
                     }
                     Label {
                         width: parent.width
-                        text: page.phone.count + " points, " + (page.phone.count > 0 ? page.stampText(page.phone.firstMs) + " to " + page.stampText(page.phone.lastMs) : "")
+                        text: page.phone.count + (page.phone.count === 1 ? " point, " : " points, ") + (page.phone.count > 0 ? page.stampText(page.phone.firstMs) + " to " + page.stampText(page.phone.lastMs) : "")
                         color: Theme.slotLabel
                         font.pixelSize: Units.mm(4)
                         elide: Text.ElideRight

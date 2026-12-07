@@ -1311,6 +1311,10 @@ TestCase {
         verify(text.indexOf("Phone tracks") >= 0, text)
         verify(text.indexOf("1234 points") >= 0, text)
         verify(text.indexOf("2:20 PM") >= 0 && text.indexOf("4:05 PM") >= 0, text)
+        syncStub.phoneSummary = ({ count: 1, firstMs: new Date(2026, 11, 6, 14, 20).getTime(),
+                                   lastMs: new Date(2026, 11, 6, 14, 20).getTime() })
+        const one = rowTexts(H.byName(page, "phoneTracksRow"))
+        verify(one.indexOf("1 point,") >= 0 && one.indexOf("1 points") < 0, one)
         // no Delete button on the phone row, and Show or Hide follows the setting
         compare(H.findAll(H.byName(page, "phoneTracksRow"), it => it.text === "Delete").length, 0)
         fixture.settings.phoneTracksVisible = true
