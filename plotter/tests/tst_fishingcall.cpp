@@ -112,7 +112,8 @@ private slots:
         QVERIFY(r.call->hasCall());
         QVERIFY(r.call->atNow());
         QCOMPARE(r.call->step(), 28); // 16:00 is 28 steps after 09:00
-        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to 9:00 PM"));
+        // The call ends 10-26 21:00, the day after now.
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to tomorrow 9:00 PM"));
         QVERIFY(!r.call->chipAlert());
     }
     void pastEndOfCall()
@@ -139,7 +140,7 @@ private slots:
         const QDateTime gen = r.state().generatedAt;
         r.now = gen.addSecs(6 * 3600 + 59 * 60);
         r.call->reload();
-        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to 9:00 PM"));
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to tomorrow 9:00 PM"));
         QVERIFY(!r.call->chipAlert());
         r.now = gen.addSecs(7 * 3600 + 60);
         r.call->reload();
@@ -152,6 +153,26 @@ private slots:
         Rig flagged(toJson(o));
         QCOMPARE(flagged.call->chip(), QStringLiteral("Call from 3:39 PM is old"));
         QVERIFY(flagged.call->chipAlert());
+    }
+    // The end time says its day: none on the same day, "tomorrow" the next day, else the weekday.
+    void chipEndDay()
+    {
+        QJsonObject o = stateObject();
+        o.insert(QStringLiteral("generated_at"), QStringLiteral("2026-10-26T08:00:00-07:00"));
+        Rig sameDay(toJson(o));
+        sameDay.now = pdt(10, 26, 10, 0);
+        sameDay.call->reload();
+        QCOMPARE(sameDay.call->chip(), QStringLiteral("Call from 8:00 AM, good to 9:00 PM"));
+
+        // 30 min steps from 10-25 09:00: the last of the 145 times is 10-28 09:00, a Wednesday.
+        o = stateObject();
+        QJsonArray times;
+        for (int i = 0; i < 145; ++i) times.append(pdt(10, 25, 9, 0).addSecs(i * 1800).toString(Qt::ISODate));
+        o.insert(QStringLiteral("times"), times);
+        o.insert(QStringLiteral("step_minutes"), 30);
+        Rig later(toJson(o));
+        QVERIFY(later.call->step() >= 0);
+        QCOMPARE(later.call->chip(), QStringLiteral("Call from 3:39 PM, good to Wed 9:00 AM"));
     }
     void missing()
     {

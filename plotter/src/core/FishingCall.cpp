@@ -4,6 +4,7 @@
 #include "core/Settings.h"
 #include "core/VesselModel.h"
 #include <QJsonArray>
+#include <QLocale>
 #include <QtDebug>
 #include <algorithm>
 #include <cmath>
@@ -223,7 +224,13 @@ QString FishingCall::chip() const
     if (step() < 0) return QStringLiteral("No call for this time");
     const QString from = QStringLiteral("Call from ") + clock12(m_state->generatedAt);
     if (chipAlert()) return from + QStringLiteral(" is old");
-    return from + QStringLiteral(", good to ") + clock12(m_state->times.last());
+    // The end's day when it is not today: "tomorrow", else the short weekday ("Wed").
+    const QDateTime end = m_state->times.last().toLocalTime();
+    const qint64 days = m_now().toLocalTime().date().daysTo(end.date());
+    const QString day = days == 0 ? QString()
+                      : days == 1 ? QStringLiteral("tomorrow ")
+                                  : QLocale::c().toString(end, QStringLiteral("ddd "));
+    return from + QStringLiteral(", good to ") + day + clock12(end);
 }
 
 bool FishingCall::chipAlert() const
