@@ -18,6 +18,7 @@ std::expected<QJsonObject, QString> rewriteStyle(QJsonObject style, const QStrin
                                                  const QHash<QString, QString>& sourceFiles);
 
 // Adds ["!=", ["geometry-type"], "Point"] to the filter of every line layer (["all", that, filter]
-// when it has one). The packs' coalne and hazard source layers hold point features, which a line
+// when it has one; ["!=", "$type", "Point"] when that filter is legacy syntax, which MapLibre cannot mix
+// with an expression). The packs' coalne and hazard source layers hold point features, which a line
 // layer cannot draw: MapLibre warns "Invalid geometry in line layer" (#153). Other layers are unchanged.
 QJsonObject skipPointsInLineLayers(QJsonObject style);
