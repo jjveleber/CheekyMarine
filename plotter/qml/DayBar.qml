@@ -7,7 +7,8 @@ import QtQuick.Controls.Basic
 // `counts`), an empty mark for a step outside the call, the dawn, dusk and now labels and the thumb.
 // A tap or a drag on the track picks a time (the drag is the owner-approved exception to tap-only)
 // and shows the scrub row (<, now, >) on the chart side of the bar, at `scrubEdge` (the row's
-// bar-side edge, in the parent's coordinates); the row hides after `scrubHideAfterMs` with no touch
+// bar-side edge, in the parent's coordinates) and centered on `scrubCenter` (an x in the parent's
+// coordinates); the row hides after `scrubHideAfterMs` with no touch
 // on it or on the track. In "tap" mode a Hide button closes the bar at once and the bar hides after
 // `hideAfterMs` with no touch on it; both emit hidden() (the page closes the bar). "always" mode
 // has neither.
@@ -19,6 +20,7 @@ Rectangle {
     property bool counts: true
     property string nightMode: "dim"     // the view's night setting: "dim" | "red" | "hide"
     property real scrubEdge: 0
+    property real scrubCenter: x + width / 2
     property int hideAfterMs: 20000
     property int scrubHideAfterMs: 10000
     property bool scrubShown: false
@@ -114,6 +116,8 @@ Rectangle {
             bottomMargin: Units.mm(1)
         }
         readonly property real labelsHeight: Units.mm(4.5)
+        // The labels start right of "Tomorrow" while it shows.
+        readonly property real labelsLeft: tomorrowLabel.visible ? tomorrowLabel.width + Units.mm(1) : 0
 
         // Night before dawn and after dusk.
         Rectangle {
@@ -174,7 +178,7 @@ Rectangle {
             Label {
                 required property var modelData
                 visible: modelData.x >= 0 && modelData.x <= track.width
-                x: Math.max(0, Math.min(track.width - width, modelData.x - width / 2))
+                x: Math.max(track.labelsLeft, Math.min(track.width - width, modelData.x - width / 2))
                 y: track.height - track.labelsHeight
                 text: modelData.text
                 color: Theme.slotLabel
@@ -182,7 +186,9 @@ Rectangle {
             }
         }
         Label {
+            id: tomorrowLabel
             visible: bar.day.tomorrow === true
+            y: track.height - track.labelsHeight
             text: "Tomorrow"
             color: Theme.slotText
             font.pixelSize: Units.mm(3)
@@ -226,7 +232,11 @@ Rectangle {
                 scrubTimer.restart()
                 bar.touched()
             }
-            onPositionChanged: (mouse) => { if (pressed) pick(mouse.x) }
+            onPositionChanged: (mouse) => {
+                if (!pressed) return
+                pick(mouse.x)
+                bar.touched()
+            }
         }
     }
 
@@ -235,7 +245,7 @@ Rectangle {
         id: scrubRow
         visible: bar.scrubShown
         spacing: Units.mm(3)
-        x: (bar.width - width) / 2
+        x: bar.scrubCenter - bar.x - width / 2
         y: bar.place === "top" ? bar.scrubEdge - bar.y : bar.scrubEdge - bar.y - height
         BigButton {
             objectName: "scrubBack"

@@ -138,8 +138,11 @@ ApplicationWindow {
         target: root.views
         function onCurrentIdChanged() {
             root.showCurrentView()
-            // Every view switch starts at now.
-            if (root.call) root.call.backToNow()
+            // Every view switch starts at now, with a tap-mode bar closed.
+            if (root.call) {
+                if (!chartPage.callBarAlways) root.call.barOpen = false
+                root.call.backToNow()
+            }
         }
     }
     // A chart switch in the Setup sheet applies at once.

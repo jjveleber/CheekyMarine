@@ -68,6 +68,11 @@ Item {
         closeArea()
         if (call) call.barOpen = false
     }
+    // Leaving Always (another mode or the call Off) closes the bar: the Binding below restores nothing.
+    onCallBarAlwaysChanged: if (!callBarAlways && call) call.barOpen = false
+    // The editor or a hold's slot sheet closes a tap-mode bar, so its track takes no touches there.
+    readonly property bool editorOpen: editing || selectedSlot !== ""
+    onEditorOpenChanged: if (editorOpen && call && !callBarAlways) call.barOpen = false
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0
@@ -81,6 +86,7 @@ Item {
     property real brTop: cornerArea.y + cornerArea.height
     property real tlBottom: cornerArea.y
     property real blTop: cornerArea.y + cornerArea.height
+    property real blRight: cornerArea.x
     property real trLeft: cornerArea.x + cornerArea.width
     property real brLeft: cornerArea.x + cornerArea.width
 
@@ -342,6 +348,7 @@ Item {
             Binding { when: slotView.slotId === "Right"; target: page; property: "rightBarInset"; value: slotView.takesRoom ? slotView.width : 0 }
             Binding { when: slotView.slotId === "TL"; target: page; property: "tlBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BL"; target: page; property: "blTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
+            Binding { when: slotView.slotId === "BL"; target: page; property: "blRight"; value: slotView.on ? slotView.x + slotView.width : cornerArea.x }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trBottom"; value: slotView.on ? slotView.y + slotView.height : cornerArea.y }
             Binding { when: slotView.slotId === "BR"; target: page; property: "brTop"; value: slotView.on ? slotView.y : cornerArea.y + cornerArea.height }
             Binding { when: slotView.slotId === "TR"; target: page; property: "trLeft"; value: slotView.on ? slotView.x : cornerArea.x + cornerArea.width }
@@ -353,6 +360,7 @@ Item {
 
     DayBar {
         id: dayBar
+        z: 11 // its scrub row over the floating items and the AIS and area sheets (z 10); the legend is higher
         anchors { left: parent.left; right: parent.right; rightMargin: page.barInset }
         y: page.callBarTop ? 0 : page.height - height
         visible: page.callOn && (page.callBarAlways || page.call.barOpen)
@@ -364,6 +372,7 @@ Item {
         // The scrub row's edge: above Recenter (bottom) or below the top-center chips (top).
         scrubEdge: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
                  : recenterButton.visible ? recenterButton.y - page.margin : cornerArea.y + cornerArea.height
+        scrubCenter: shownCornerArea.x + shownCornerArea.width / 2 // Recenter's center
         onHidden: page.call.barOpen = false
     }
     // An always-on bar keeps the chosen time: the call reads it while its bar is open.
@@ -372,17 +381,20 @@ Item {
         target: page.call
         property: "barOpen"
         value: true
+        restoreMode: Binding.RestoreNone
     }
     // Tap mode: opens the bar. Round, on the chart side of the bar's edge, clear of Recenter and the
-    // chips.
+    // chips; above a bottom corner slot that reaches under it.
     BigButton {
         id: callClockButton
         objectName: "callClockButton"
         visible: page.callOn && !page.callBarAlways && !page.call.barOpen && !page.editing && page.selectedSlot === ""
         x: !page.callBarTop && recenterButton.visible ? recenterButton.x - page.margin - width
                                                       : shownCornerArea.x + (shownCornerArea.width - width) / 2
+        readonly property real areaBottom: cornerArea.y + cornerArea.height
         y: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
-                           : cornerArea.y + cornerArea.height - height
+                           : Math.min(areaBottom, x < page.blRight + page.margin ? page.blTop - page.margin : areaBottom,
+                                      x + width > page.brLeft - page.margin ? page.brTop - page.margin : areaBottom) - height
         contentItem: Item {
             Icon { anchors.centerIn: parent; width: Units.mm(7); height: width; name: "clock" }
         }
@@ -520,6 +532,7 @@ Item {
 
     LegendSheet {
         id: legendSheet
+        z: 12 // over the day bar
         anchors { fill: parent; rightMargin: page.barInset }
         categories: page.chart.legendCategories
         openIds: page.settings.legendOpenIds

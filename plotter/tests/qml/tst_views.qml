@@ -120,6 +120,7 @@ TestCase {
         chartStub.selects = 0
         chartStub.callSelected = []
         chartStub.fishAvailable = true
+        chartStub.aisSelection = ({})
         callStub.reset()
         Units.windowWidth = 1280
         Units.windowHeight = 800
@@ -1622,5 +1623,213 @@ TestCase {
         verify(callStub.barOpen)
         fixture.draft.setCall("on", false)
         verify(!callStub.barOpen, "Off closes the bar and returns the chosen time to now")
+    }
+
+    // Issue #154: a tap-mode bar left open does not show open on the next view, nor after an
+    // always-mode view: every view switch closes it (an always-mode view keeps it open).
+    function test_viewSwitchClosesTapBar() {
+        const main = makeMain(1024, 600, callStub)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        fixture.draft.setCall("on", true)
+        fixture.views.saveJson(fixture.draft.toJson())
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        verify(fixture.draft.call.on, "nav has the call on too")
+        verify(!callStub.barOpen, "the tap bar does not follow to the next view")
+        verify(!bar.visible)
+        verify(item(main, "callClockButton").visible)
+
+        fixture.draft.setCall("barMode", "always")
+        fixture.views.saveJson(fixture.draft.toJson())
+        verify(callStub.barOpen, "always mode keeps it open")
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        mouseClick(item(main, "tab-view-shipped-nav"))
+        verify(callStub.barOpen && bar.visible, "an always-mode view shows the bar")
+        mouseClick(item(main, "tab-view-shipped-fish"))
+        verify(!callStub.barOpen, "back on a tap view the bar is closed, not the stored true")
+        verify(!bar.visible)
+    }
+
+    // Issue #154: tap bar open, then Always, then the call Off: the bar closes, so the call slots
+    // follow now.
+    function test_alwaysThenOffClosesBar() {
+        const main = fishMain(1024, 600)
+        item(main, "dayBar").hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        fixture.draft.setCall("barMode", "always")
+        verify(callStub.barOpen)
+        fixture.draft.setCall("on", false)
+        verify(!callStub.barOpen, "Off closes it")
+        fixture.draft.setCall("on", true)
+        verify(callStub.barOpen, "Always again opens it")
+        fixture.draft.setCall("barMode", "tap")
+        verify(!callStub.barOpen, "leaving Always closes it")
+    }
+
+    // Issue #154: a drag on the track keeps a tap-mode bar up, as a press does.
+    function test_dragKeepsBarUp() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        bar.hideAfterMs = 400
+        bar.scrubHideAfterMs = 400
+        const track = item(main, "dayBarTrack")
+        const y = track.height / 2
+        mousePress(track, track.width * 0.1, y)
+        for (let i = 1; i <= 8; ++i) {
+            wait(100)
+            mouseMove(track, track.width * (0.1 + i * 0.05), y)
+            verify(callStub.barOpen, "still open after " + (i * 100) + " ms of dragging")
+            verify(item(main, "scrubNow").visible, "the scrub row too")
+        }
+        mouseRelease(track, track.width * 0.5, y)
+        verify(callStub.barOpen)
+        tryCompare(callStub, "barOpen", false, 3000, "hides after the delay once the finger is up")
+    }
+
+    // Issue #154: the editor (or a hold's slot sheet) closes a tap-mode bar, so its track takes no
+    // touches while editing.
+    function test_editorClosesTapBar() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        main.editView("shipped-fish", false)
+        verify(main.editing)
+        verify(!callStub.barOpen, "the editor closes the tap bar")
+        verify(!bar.visible)
+        mouseClick(item(main, "editorCancel"))
+        verify(!main.editing)
+
+        fixture.draft.setSlot("TL", true, "sog", 8)
+        waitForRendering(item(main, "chartPage"))
+        mouseClick(item(main, "callClockButton"))
+        verify(callStub.barOpen)
+        hold(item(main, "slot-TL"), () => item(main, "chartPage").selectedSlot !== "")
+        verify(!callStub.barOpen, "a hold's slot sheet closes it too")
+    }
+
+    // Issue #154: the scrub row is centered on Recenter (the shown corner area), also with a Left
+    // or Right slot bar on.
+    function test_scrubCenteredOnRecenter_data() { return H.sizes().slice(0, 2) }
+    function test_scrubCenteredOnRecenter(data) {
+        const main = fishMain(data.w, data.h)
+        fixture.draft.setSlot("Left", true, "sog", 8)
+        chartStub.follow = false
+        const page = item(main, "chartPage")
+        waitForRendering(page)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const now = H.box(item(main, "scrubNow"), page), rec = H.box(item(main, "recenterButton"), page)
+        fuzzyCompare(now.x + now.w / 2, rec.x + rec.w / 2, 0.5, "scrub row centered on Recenter")
+    }
+
+    // Issue #154: the scrub row draws over the area and AIS sheets and takes the touch there.
+    function test_scrubOverSheets() {
+        const main = fishMain(1024, 600)
+        const page = item(main, "chartPage")
+        chartStub.follow = false
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        chartStub.aisSelection = { mmsi: "367000001", name: "SEA QUEEN", cls: "A", sog: "10.0", cog: "090",
+                                   range: "1.0", bearing: "307", posAge: "12 s" }
+        const ais = item(main, "aisSheet")
+        verify(ais.visible)
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const fwd = item(main, "scrubForward"), back = item(main, "scrubBack")
+        verify(H.overlaps(fwd, sheet, page) || H.overlaps(fwd, ais, page), "the case: a sheet over >")
+        verify(H.overlaps(back, ais, page), "the case: the AIS sheet over <")
+        mouseClick(fwd)
+        mouseClick(back)
+        compare(callStub.stepsBy, [1, -1], "the scrub buttons take the touch")
+        legendSheetCovers(main)
+    }
+    // The legend sheet still covers the day bar.
+    function legendSheetCovers(main) {
+        item(main, "chartPage").openLegend()
+        const n = callStub.chooses.length
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        compare(callStub.chooses.length, n, "the legend sheet takes the touch")
+    }
+
+    // Issue #154: the clock button stays clear of a wide bottom-left Area slot.
+    function test_clockClearOfWideBottomSlot_data() { return H.sizes().slice(0, 2) }
+    function test_clockClearOfWideBottomSlot(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        fixture.draft.setSlot("BL", true, "area", 8)
+        const bl = item(main, "slot-BL")
+        bl.formatted = "Open water"
+        bl.unit = "Nearest: west flank, 0.3 nm"
+        for (const follow of [true, false]) {
+            chartStub.follow = follow
+            waitForRendering(page)
+            const clock = item(main, "callClockButton")
+            verify(clock.visible)
+            const tag = follow ? "following: " : "Recenter shown: "
+            verify(!H.overlaps(clock, bl, page), tag + JSON.stringify(H.box(clock, page)) + " vs " + JSON.stringify(H.box(bl, page)))
+            if (!follow) verify(!H.overlaps(clock, item(main, "recenterButton"), page), tag + "clear of Recenter")
+            const c = H.box(clock, page), a = H.box(item(main, "cornerArea"), page)
+            verify(c.y >= a.y - 0.5 && c.y + c.h <= a.y + a.h + 0.5, tag + "inside the corner area")
+        }
+    }
+
+    // Issue #154: "Tomorrow" sits in the label row, clear of the shading, the bars and the other labels.
+    function test_tomorrowLabelClear_data() { return H.sizes().slice(0, 2) }
+    function test_tomorrowLabelClear(data) {
+        const d = callStub.day
+        d.tomorrow = true
+        callStub.day = d
+        const main = fishMain(data.w, data.h)
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        mouseClick(item(main, "callClockButton"))
+        const track = item(main, "dayBarTrack")
+        waitForRendering(track)
+        const labels = H.findAll(track, it => typeof it.text === "string" && it.visible && it.text !== "")
+        const tomorrow = labels.filter(l => l.text === "Tomorrow")
+        compare(tomorrow.length, 1)
+        const t = H.box(tomorrow[0], track)
+        verify(t.y >= track.height - track.labelsHeight - 0.5, "under the bars and shading: " + JSON.stringify(t))
+        verify(t.x >= -0.5 && t.y + t.h <= track.height + Units.mm(1) + 0.5, "inside the bar")
+        for (const l of labels) {
+            if (l === tomorrow[0]) continue
+            verify(!H.overlaps(tomorrow[0], l, track), "clear of " + l.text)
+        }
+    }
+
+    // Issue #154: the chip fits with a "tomorrow" end, clear of the zoom buttons.
+    function test_chipTomorrowFits_data() { return H.sizes().slice(0, 2) }
+    function test_chipTomorrowFits(data) {
+        callStub.chip = "Call from 12:59 PM, good to tomorrow 12:59 PM"
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const chip = item(main, "callChip")
+        verify(chip.visible)
+        waitForRendering(page)
+        const c = H.box(chip, page), a = H.box(item(main, "cornerArea"), page)
+        verify(c.x >= a.x - 0.5 && c.x + c.w <= a.x + a.w + 0.5, "inside the chart area: " + JSON.stringify(c))
+        for (const n of ["zoomInButton", "zoomOutButton"]) verify(!H.overlaps(chip, item(main, n), page), "clear of " + n)
     }
 }
