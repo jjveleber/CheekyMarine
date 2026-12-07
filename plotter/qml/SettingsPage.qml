@@ -344,7 +344,7 @@ Item {
                         text: "Base URL: " + page.settings.callBaseUrl
                         onClicked: keyboard.open("Base URL", page.settings.callBaseUrl, 80)
                     }
-                    // The keyboard has no ":", "/" or ".": this puts the shipped URL back.
+                    // Puts the shipped URL back.
                     BigButton {
                         id: urlDefault
                         objectName: "callBaseUrlDefault"
