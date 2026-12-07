@@ -602,19 +602,22 @@ Item {
 
     // Left edge, mirroring the zoom column: the fish button over Legend, in the gap between the TL
     // and BL slots, or right of both corners when the gap is too small (a tall corner), at the gap's
-    // height inside the area. Clear of the zoom column (right) and the center buttons.
+    // height inside the area. Clear of the zoom column (right) and the center buttons. With the fish
+    // button shown, Legend's space is kept while Legend hides with the tab bar, so the button stays put.
     Column {
         id: leftColumn
         objectName: "leftColumn"
-        readonly property bool fitsGap: page.blTop - page.tlBottom >= height
+        readonly property real placeHeight: catchItem.visible ? catchItem.height + spacing + legendButton.height : height
+        readonly property bool fitsGap: page.blTop - page.tlBottom >= placeHeight
         x: fitsGap ? cornerArea.x : Math.max(page.tlRight, page.blRight) + page.margin
-        y: Math.max(cornerArea.y, Math.min(cornerArea.y + cornerArea.height - height,
-                                           page.tlBottom + (page.blTop - page.tlBottom - height) / 2))
+        y: Math.max(cornerArea.y, Math.min(cornerArea.y + cornerArea.height - placeHeight,
+                                           page.tlBottom + (page.blTop - page.tlBottom - placeHeight) / 2))
         spacing: Units.mm(1.5)
         // Not tied to barShown: one tap at the helm with the tab bar hidden. Without a position it
         // is grayed and says so (better no catch than a pin in the wrong place). The MouseArea under
         // it takes the taps the grayed button lets through, so they never reach the chart.
         Item {
+            id: catchItem
             visible: page.catchesOn && !page.editing && page.selectedSlot === ""
             width: catchButton.width
             height: catchButton.height
@@ -645,6 +648,7 @@ Item {
             }
         }
         BigButton {
+            id: legendButton
             objectName: "legendButton"
             // A legend with no rows would open a blank sheet; AIS rows show even without a pack.
             visible: !page.editing && page.barShown && page.selectedSlot === "" && page.chart.legendCategories.some(c => c.rows.length > 0)

@@ -2389,6 +2389,24 @@ TestCase {
             verify(!H.overlaps(b, o, page), JSON.stringify(c) + " overlaps " + o.objectName + " " + JSON.stringify(H.box(o, page)))
     }
 
+    // Legend shows only with the tab bar; the fish button stays put when it comes and goes.
+    function test_fishButtonStaysPut_data() { return H.sizes().slice(0, 2) }
+    function test_fishButtonStaysPut(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const b = fishButton(main), legend = item(main, "legendButton")
+        verify(legend.visible)
+        const shown = H.box(b, page)
+        main.hideDelayMs = 200
+        hideBarOn(main, "shipped-fish")
+        verify(!legend.visible, "Legend hides with the bar")
+        waitForRendering(page)
+        const hidden = H.box(b, page)
+        verify(b.visible)
+        compare(hidden.x, shown.x)
+        compare(hidden.y, shown.y, "the fish button does not move")
+    }
+
     function test_fishButtonHidden() {
         const main = fishMain(1024, 600)
         const b = fishButton(main)
