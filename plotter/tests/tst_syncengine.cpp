@@ -179,7 +179,12 @@ class TstSyncEngine : public QObject {
         http.expect("GET", kDevice, reply(404));
         http.expect("PATCH", kDevice, reply(200));
     }
-    void noCatches(FakeHttpClient& http) { http.expect("POST", kUser + ":runQuery", rowsReply({})); }
+    // An empty runQuery answer for the catch pull, and one more for the phone track pull (step 7) that follows.
+    void noCatches(FakeHttpClient& http)
+    {
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+    }
     // A live catch with a phone photo version, already synced, so a pass sends no catch commit for it.
     void seedPhoto(Rig& r, const QString& id, const QString& version)
     {
@@ -219,6 +224,13 @@ class TstSyncEngine : public QObject {
         userExists(http, cleared, count);
         deviceNew(http);
         noCatches(http);
+    }
+    // The first pass up to and including the catch pull, leaving the track pull for the test to script.
+    void firstPassBeforeTracks(FakeHttpClient& http, qint64 cleared = 0)
+    {
+        userExists(http, cleared);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
     }
     static HttpGetter::Reply chunkDocReply(const fs::Chunk& c)
     {
@@ -262,7 +274,7 @@ private slots:
         auto e = makeEngine(r, *s, http);
         e->syncNow();
         const QStringList got = seq(http);
-        QCOMPARE(got.size(), 5);
+        QCOMPARE(got.size(), 6);
         QVERIFY(got[0].startsWith("GET " + kUser));
         QVERIFY(got[1].startsWith("PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt"));
         QVERIFY(got[2].startsWith("GET " + kDevice));
@@ -293,9 +305,9 @@ private slots:
         noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 5);
+        QCOMPARE(http.sent.size(), 6);
         e->syncNow();
-        QCOMPARE(seq(http).mid(5), (QStringList{"GET " + kUser, "PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt", "POST " + kUser + ":runQuery"}));
+        QCOMPARE(seq(http).mid(6), (QStringList{"GET " + kUser, "PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt", "POST " + kUser + ":runQuery", "POST " + kUser + ":runQuery"}));
     }
     void existingDeviceOnlyTouchesLastSeen()
     {
@@ -324,7 +336,7 @@ private slots:
         noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 5);
+        QCOMPARE(http.sent.size(), 6);
         const QJsonObject w = QJsonDocument::fromJson(http.sent[1].body).object()["writes"].toArray()[0].toObject();
         QCOMPARE(w["update"].toObject()["name"].toString(), QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1"));
         const QJsonObject f = w["update"].toObject()["fields"].toObject();
@@ -451,7 +463,7 @@ private slots:
         userExists(http);
         noCatches(http);
         e->triggerScheduled();
-        QCOMPARE(http.sent.size(), 3); // one pass, not three
+        QCOMPARE(http.sent.size(), 4); // one pass, not three
         QCOMPARE(e->pendingDelayMs(), -1);
     }
     void queuedDuringPass()
@@ -520,7 +532,7 @@ private slots:
         deviceNew(http);
         noCatches(http);
         signIn(*s, acc);
-        QCOMPARE(http.sent.size(), 5);
+        QCOMPARE(http.sent.size(), 6);
         QCOMPARE(e->periodicIntervalMs(), 900'000);
         s->signOut();
         QCOMPARE(e->periodicIntervalMs(), -1);
@@ -633,15 +645,15 @@ private slots:
         noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 5);
+        QCOMPARE(http.sent.size(), 6);
         s->signOut();
         userExists(http);
         deviceNew(http);
         noCatches(http);
         signIn(*s, acc); // a pass runs on sign-in
-        QCOMPARE(http.sent.size(), 10);
-        QVERIFY(seq(http)[7].startsWith("GET " + kDevice));
-        QVERIFY(seq(http)[8].startsWith("PATCH " + kDevice));
+        QCOMPARE(http.sent.size(), 12);
+        QVERIFY(seq(http)[8].startsWith("GET " + kDevice));
+        QVERIFY(seq(http)[9].startsWith("PATCH " + kDevice));
     }
     void sessionEndedEndsQuietly()
     {
@@ -770,7 +782,7 @@ private slots:
         userExists(http);
         http.expect("POST", kUser + ":runQuery", rowsReply({}));
         e->syncNow();
-        QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:01.5Z"));
+        QCOMPARE(cursorOf(queryAt(http, 2)), QStringLiteral("2026-12-06T10:00:01.5Z"));
         QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:01.5Z")); // an empty page keeps it
     }
     void pullCursorKeepsMicros()
@@ -787,7 +799,7 @@ private slots:
         userExists(http);
         http.expect("POST", kUser + ":runQuery", rowsReply({}));
         e->syncNow();
-        QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:00.123456Z"));
+        QCOMPARE(cursorOf(queryAt(http, 2)), QStringLiteral("2026-12-06T10:00:00.123456Z"));
     }
     void pagesUntilShort()
     {
@@ -806,7 +818,7 @@ private slots:
         auto e = makeEngine(r, *s, http);
         e->syncNow();
         const auto q = queryBodies(http);
-        QCOMPARE(q.size(), 2);
+        QCOMPARE(q.size(), 3);
         QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:59Z"));
         QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:01:00Z"));
         QVERIFY(r.catches->get("last"));
@@ -828,7 +840,7 @@ private slots:
             http.expect("POST", kUser + ":runQuery", rowsReply(page));
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(queryBodies(http).size(), 1);
+        QCOMPARE(queryBodies(http).size(), 3); // one catch page, then the track pull (not chunks: it ends on a page that does not move)
         QVERIFY(!e->running());
         QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:00.5Z"));
     }
@@ -846,8 +858,8 @@ private slots:
         auto e = makeEngine(r, *s, http);
         QSignalSpy changed(e.get(), &SyncEngine::photosChanged);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 6);
-        const HttpRequest& q = http.sent.last();
+        QCOMPARE(http.sent.size(), 7);
+        const HttpRequest& q = http.sent[5]; // after the catch pull, before the track pull
         QCOMPARE(q.method, QByteArray("GET"));
         QCOMPARE(q.url.toEncoded(), QByteArray("https://firebasestorage.googleapis.com/v0/b/b/o/users%2Fuid-1%2Fcatches%2Fc1%2Fv2.jpg?alt=media"));
         QCOMPARE(q.headers.value("authorization"), QByteArray("Bearer fb-id-1"));
@@ -872,7 +884,7 @@ private slots:
         QVERIFY(p.write("c1", "v2", kJpeg));
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 5);
+        QCOMPARE(http.sent.size(), 6);
     }
     // A 404 counts one try per pass (the phone may not have uploaded yet) and is no failure: the next pass asks again.
     void notFoundRetries20()
@@ -1048,6 +1060,7 @@ private slots:
         userExists(http);
         deviceNew(http);
         http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({})); // the track pull
         Catch live = mk("live", 500, "Chinook");
         live.model = QJsonObject{{"areaId", "a1"}, {"score", 0.5}};
         Catch dead = mk("dead", 600);
@@ -1105,6 +1118,7 @@ private slots:
         userExists(http);
         deviceNew(http);
         http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({})); // the track pull
         r.catches->save(mk("a", 400));
         r.log->reload();
         Catch t = mk("a", 250, "", "phone");
@@ -1306,7 +1320,7 @@ private slots:
         const int before = http.sent.size();
         e->syncNow();
         const QStringList got = seq(http).mid(before);
-        QCOMPARE(got.size(), 6);
+        QCOMPARE(got.size(), 7);
         QVERIFY(got[3].startsWith("POST " + kBase + ":commit"));
         QVERIFY(got[4].startsWith("GET " + kUser + "/trackChunks/" + kBoat + "-1700000000"));
         QVERIFY(got[5].startsWith("POST " + kBase + ":commit"));
@@ -1364,7 +1378,9 @@ private slots:
         FakeHttpClient acc, http;
         auto s = makeSession(acc);
         signIn(*s, acc);
-        firstPassTo(http, 0, 499'990);
+        userExists(http, 0, 499'990);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({})); // catches
         seedTrack(r, 20, 1'700'000'000);
         http.expect("POST", kBase + ":commit", reply(200)); // 20 sent: 500010
         auto oldChunk = [&](const QString& name, int n) {
@@ -1375,13 +1391,14 @@ private slots:
         http.expect("POST", kBase + ":commit", reply(200)); // -8: 500002, still over
         http.expect("POST", kUser + ":runQuery", rowsReply({oldChunk("d1-300", 10), oldChunk("d3-400", 10)}));
         http.expect("POST", kBase + ":commit", reply(200)); // -10: 499992, under: the second doc stays
+        http.expect("POST", kUser + ":runQuery", rowsReply({})); // the track pull
         auto e = makeEngine(r, *s, http);
         e->syncNow();
         const QList<QJsonObject> c = commits(http);
         QCOMPARE(c.size(), 3);
         QJsonObject q;
         for (const HttpRequest& h : http.sent)
-            if (h.url.toString().endsWith("users/uid-1:runQuery") && QJsonDocument::fromJson(h.body).object()["structuredQuery"].toObject()["from"].toArray()[0].toObject()["collectionId"] == "trackChunks")
+            if (q.isEmpty() && h.url.toString().endsWith("users/uid-1:runQuery") && QJsonDocument::fromJson(h.body).object()["structuredQuery"].toObject()["from"].toArray()[0].toObject()["collectionId"] == "trackChunks")
                 q = QJsonDocument::fromJson(h.body).object()["structuredQuery"].toObject();
         QCOMPARE(q["limit"].toInt(), 50);
         QCOMPARE(q["orderBy"].toArray()[0].toObject()["field"].toObject()["fieldPath"].toString(), QStringLiteral("start"));
@@ -1410,8 +1427,8 @@ private slots:
         http.expect("POST", kBase + ":commit", reply(200)); // exactly 500000: not over
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 6); // user get+patch, device get+patch, catches query, one commit: no scan
-        QCOMPARE(seq(http).last(), "POST " + kBase + ":commit");
+        QCOMPARE(http.sent.size(), 7); // user get+patch, device get+patch, catches query, one commit: no scan
+        QCOMPARE(seq(http)[5], "POST " + kBase + ":commit"); // the track pull follows
     }
     void localDeleteNoRemoteCall()
     {
@@ -1444,6 +1461,160 @@ private slots:
         QCOMPARE(commits(http).size(), 1); // the photo failure did not stop the track push
         QCOMPARE(*r.sync->uploadedTo(id), double(1'700'000'009));
         QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
+    // ---- Task 11: phone tracks pull and Clear ----
+    // A trackChunks doc from `device` with n whole-second points from startSec, as the account holds it.
+    static QJsonObject remoteChunk(const QString& device, qint64 startSec, int n, const QString& serverText)
+    {
+        fs::Chunk c;
+        c.deviceId = device;
+        c.start = startSec;
+        c.end = startSec + n - 1;
+        for (int i = 0; i < n; ++i)
+            c.points.append({double(startSec + i), 47.5, -122.5});
+        QJsonObject f = fs::chunkFields(c);
+        f["serverUpdatedAt"] = QJsonObject{{"timestampValue", serverText}};
+        return {{"name", "projects/wa-creel-staging/databases/(default)/documents/users/uid-1/trackChunks/" + c.id()}, {"fields", f}};
+    }
+    static QList<QJsonObject> queries(const FakeHttpClient& http)
+    {
+        QList<QJsonObject> out;
+        for (const HttpRequest& q : http.sent)
+            if (q.method == "POST" && q.url.toString() == kUser + ":runQuery")
+                out << QJsonDocument::fromJson(q.body).object()["structuredQuery"].toObject();
+        return out;
+    }
+    void firstPullStopsAt10000()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassBeforeTracks(http);
+        // Two full pages of 50 chunks x 100 points, newest first. A third page must not be asked for.
+        const qint64 base = 1'800'000'000'000;
+        for (int page = 0; page < 2; ++page) {
+            QList<QJsonObject> docs;
+            for (int i = 0; i < 50; ++i) {
+                const int k = page * 50 + i;
+                docs << remoteChunk("phone-1", 1'700'000'000 + (1000 - k) * 1000, 100, fs::timestampText(base - k * 1000) );
+            }
+            http.expect("POST", kUser + ":runQuery", rowsReply(docs));
+        }
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy changed(e.get(), &SyncEngine::phoneTracksChanged);
+        e->syncNow();
+        const QList<QJsonObject> q = queries(http);
+        QCOMPARE(q.size(), 3); // catches, then two track pages
+        QCOMPARE(q[1]["orderBy"].toArray()[0].toObject()["direction"].toString(), QStringLiteral("DESCENDING"));
+        QCOMPARE(q[1]["limit"].toInt(), 50);
+        QVERIFY(!q[1].contains("where"));
+        const QJsonObject f2 = q[2]["where"].toObject()["fieldFilter"].toObject();
+        QCOMPARE(f2["op"].toString(), QStringLiteral("LESS_THAN"));
+        QCOMPARE(f2["value"].toObject()["timestampValue"].toString(), fs::timestampText(base - 49 * 1000)); // the oldest of page 1
+        QCOMPARE(r.sync->remotePoints().size(), 10000);
+        QCOMPARE(r.sync->value("lastTrackPull"), fs::timestampText(base)); // the newest seen, kept as text
+        QVERIFY(changed.count() >= 1);
+        QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
+    }
+    void ownChunksSkipped()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassBeforeTracks(http);
+        http.expect("POST", kUser + ":runQuery",
+            rowsReply({remoteChunk("phone-1", 1'700'000'000, 10, "2026-12-06T10:00:02Z"),
+                remoteChunk(kBoat, 1'700'005'000, 10, "2026-12-06T10:00:01Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const QList<RemotePoint> pts = r.sync->remotePoints();
+        QCOMPARE(pts.size(), 10);
+        for (const RemotePoint& p : pts)
+            QCOMPARE(p.deviceId, QStringLiteral("phone-1"));
+        QCOMPARE(r.sync->value("lastTrackPull"), QStringLiteral("2026-12-06T10:00:02Z")); // own chunks still move the cursor
+    }
+    void laterPullUsesCursor()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassBeforeTracks(http);
+        r.sync->setValue("lastTrackPull", "2026-12-06T10:00:00.123456Z");
+        http.expect("POST", kUser + ":runQuery",
+            rowsReply({remoteChunk("phone-1", 1'700'000'000, 5, "2026-12-06T11:00:00.654321Z")}));
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy changed(e.get(), &SyncEngine::phoneTracksChanged);
+        e->syncNow();
+        const QList<QJsonObject> q = queries(http);
+        QCOMPARE(q.size(), 2);
+        const QJsonObject f = q[1]["where"].toObject()["fieldFilter"].toObject();
+        QCOMPARE(f["op"].toString(), QStringLiteral("GREATER_THAN"));
+        QCOMPARE(f["value"].toObject()["timestampValue"].toString(), QStringLiteral("2026-12-06T10:00:00.123456Z"));
+        QCOMPARE(q[1]["orderBy"].toArray()[0].toObject()["direction"].toString(), QStringLiteral("ASCENDING"));
+        QCOMPARE(q[1]["limit"].toInt(), 50);
+        QCOMPARE(r.sync->remotePoints().size(), 5);
+        QCOMPARE(r.sync->value("lastTrackPull"), QStringLiteral("2026-12-06T11:00:00.654321Z"));
+        QCOMPARE(changed.count(), 1);
+    }
+    void clearKeepsBoatTracks()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        const qint64 cutoffMs = (1'700'000'000 + 99) * 1000LL + 500;
+        firstPassBeforeTracks(http, cutoffMs);
+        const qint64 id = seedTrack(r, 300, 1'700'000'000);
+        const QList<TrackInfo> before = r.tracks->list();
+        QCOMPARE(before.size(), 1);
+        r.sync->addRemotePoints({{"phone-1", 1'699'999'000, 47.0, -122.0}, {"phone-1", 1'700'000'099, 47.0, -122.0},
+            {"phone-1", 1'700'000'200, 47.0, -122.0}});
+        http.expect("POST", kBase + ":commit", reply(200));
+        // The pull returns a chunk that straddles the cutoff: only points after it are kept.
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteChunk("phone-1", 1'700'000'090, 20, "2026-12-06T10:00:00Z")}));
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy changed(e.get(), &SyncEngine::phoneTracksChanged);
+        e->syncNow();
+        QCOMPARE(r.sync->value("clearedBefore"), QString::number(cutoffMs));
+        QVERIFY(changed.count() >= 1);
+        // One pass: the boat points at or before the cutoff are in no chunk commit.
+        const QList<QJsonObject> c = commits(http);
+        QCOMPARE(c.size(), 1);
+        QCOMPARE(chunkN(c[0]), qint64(200));
+        QVERIFY(chunkName(c[0]).endsWith("-1700000100"));
+        // The phone's points up to the cutoff are gone, later ones stay.
+        QList<qint64> ts;
+        for (const RemotePoint& p : r.sync->remotePoints())
+            ts << p.t;
+        QVERIFY(!ts.contains(1'699'999'000));
+        QVERIFY(!ts.contains(1'700'000'099));
+        QVERIFY(ts.contains(1'700'000'200));
+        QVERIFY(!ts.contains(1'700'000'095)); // pulled, but at or before the cutoff
+        QVERIFY(ts.contains(1'700'000'100));
+        // The boat's own track is untouched.
+        const QList<TrackInfo> after = r.tracks->list();
+        QCOMPARE(after.size(), before.size());
+        QCOMPARE(after[0].id, id);
+        QCOMPARE(after[0].points, before[0].points);
+        QCOMPARE(r.tracks->points(id).size(), 300);
+    }
+    void clearOnlyAppliedWhenNewer()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        firstPassBeforeTracks(http, 5000);
+        r.sync->setValue("clearedBefore", "9000");
+        r.sync->addRemotePoints({{"phone-1", 2, 47.0, -122.0}});
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(r.sync->value("clearedBefore"), QStringLiteral("9000")); // a smaller cutoff changes nothing
+        QCOMPARE(r.sync->remotePoints().size(), 1);
     }
 };
 

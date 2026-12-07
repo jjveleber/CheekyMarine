@@ -330,9 +330,128 @@ void SyncEngine::touchDevice(Done done)
     });
 }
 
-// Steps 3 to 7 are filled in by the tasks that own them (user pull, catches, photos, tracks).
-void SyncEngine::pullUser(Done done) { done({}); }
-void SyncEngine::pullTracks(Done done) { done({}); }
+// Step 3 (spec 6.6): a phone Clear. When the user doc's trackClearedBefore (read by step 1) is newer than the one
+// stored, the phone's points up to it go and the new cutoff is stored. This runs before the track push (step 6),
+// which reads the stored cutoff, so the same pass already skips the boat's points up to it. The boat's own tracks
+// and track_points are never touched: a Clear removes them from the account only.
+void SyncEngine::pullUser(Done done)
+{
+    const qint64 stored = m_sync.value(QStringLiteral("clearedBefore")).toLongLong();
+    if (m_trackClearedBefore > stored) {
+        m_sync.dropRemoteUpTo(m_trackClearedBefore / 1000);
+        m_sync.setValue(QStringLiteral("clearedBefore"), QString::number(m_trackClearedBefore));
+        emit phoneTracksChanged();
+    }
+    done({});
+}
+
+// Step 7 (spec 6.6). Chunks from this device are skipped, and so are points at or before the stored Clear cutoff
+// (whole seconds against a cutoff in ms). The cursor lastTrackPull is the exact serverUpdatedAt text of the newest
+// chunk seen (like lastCatchPull), compared through timestampSortKey.
+// Later pulls: sinceQuery ascending, paged by moving the cursor after each page; the cursor is stored per page.
+// First pull (cursor empty): serverUpdatedAt DESCENDING, pages of 50, each page after the oldest text seen
+// (LESS_THAN), until 10000 points from other devices are collected, a short page, or a page that does not move
+// the cursor (a full page of equal times would be asked for forever). The cursor is stored once, at the end, as the
+// newest text seen; a failure part way leaves it empty so the next pass starts over (adds are idempotent).
+// Chunks sharing one exact serverUpdatedAt across a page edge could be skipped on a descending first pull: wa-creel
+// stamps each chunk with its own commit time, so that is accepted.
+struct SyncEngine::TrackPull {
+    bool first = false;
+    QString cursor; // later: lastTrackPull so far; first: the oldest text seen, empty before the first page
+    QString newest, newestKey;
+    int collected = 0;
+    bool changed = false;
+};
+
+namespace {
+constexpr int kTrackPage = 50;
+constexpr int kFirstPullPoints = 10000;
+
+QJsonObject beforeQueryDesc(const QString& beforeText, int limit)
+{
+    const QJsonObject field{{"fieldPath", "serverUpdatedAt"}};
+    QJsonObject q{{"from", QJsonArray{QJsonObject{{"collectionId", "trackChunks"}}}},
+        {"orderBy", QJsonArray{QJsonObject{{"field", field}, {"direction", "DESCENDING"}}}}, {"limit", limit}};
+    if (!beforeText.isEmpty())
+        q["where"] = QJsonObject{{"fieldFilter", QJsonObject{{"field", field}, {"op", "LESS_THAN"},
+            {"value", QJsonObject{{"timestampValue", beforeText}}}}}};
+    return {{"structuredQuery", q}};
+}
+} // namespace
+
+void SyncEngine::pullTracks(Done done)
+{
+    auto st = std::make_shared<TrackPull>();
+    st->cursor = m_sync.value(QStringLiteral("lastTrackPull"));
+    st->first = st->cursor.isEmpty();
+    pullTrackPage(done, st);
+}
+
+void SyncEngine::pullTrackPage(Done done, std::shared_ptr<TrackPull> st)
+{
+    const QJsonObject query = st->first ? beforeQueryDesc(st->cursor, kTrackPage) : fs::sinceQuery("trackChunks", st->cursor, kTrackPage);
+    call("POST", QUrl(docs() + "/" + userPath() + ":runQuery"), json(query), [=, this](const Answer& a) {
+        const StepResult r = fromAnswer(a);
+        if (r.kind != StepResult::Ok) {
+            if (st->changed)
+                emit phoneTracksChanged();
+            return done(r);
+        }
+        const qint64 clearedMs = m_sync.value(QStringLiteral("clearedBefore")).toLongLong();
+        const QString cursorKey = fs::timestampSortKey(st->cursor);
+        QString oldestKey;
+        QList<RemotePoint> add;
+        int n = 0;
+        for (const QJsonValue& row : QJsonDocument::fromJson(a.reply.body).array()) {
+            const QJsonObject doc = row.toObject()["document"].toObject();
+            if (doc.isEmpty())
+                continue; // the empty-result marker
+            ++n;
+            QString text;
+            const std::optional<fs::Chunk> chunk = fs::chunkFromDoc(doc, nullptr, &text);
+            const QString key = fs::timestampSortKey(text);
+            if (!key.isEmpty()) {
+                if (key > st->newestKey) {
+                    st->newest = text;
+                    st->newestKey = key;
+                }
+                if (oldestKey.isEmpty() || key < oldestKey) {
+                    oldestKey = key;
+                    if (st->first)
+                        st->cursor = text;
+                }
+            }
+            if (!chunk || chunk->deviceId == m_settings.deviceId())
+                continue;
+            for (const auto& p : chunk->points)
+                if (qint64(p[0]) * 1000 > clearedMs)
+                    add.append({chunk->deviceId, qint64(p[0]), p[1], p[2]});
+        }
+        if (!add.isEmpty()) {
+            m_sync.addRemotePoints(add, kFirstPullPoints);
+            st->collected += add.size();
+            st->changed = true;
+        }
+        bool moved;
+        if (st->first) {
+            moved = !oldestKey.isEmpty() && (cursorKey.isEmpty() || oldestKey < cursorKey);
+        } else {
+            moved = st->newestKey > cursorKey;
+            if (moved) {
+                st->cursor = st->newest;
+                m_sync.setValue(QStringLiteral("lastTrackPull"), st->newest);
+            }
+        }
+        // A full page that did not move the cursor would be asked for again forever: stop.
+        if (n >= kTrackPage && moved && (!st->first || st->collected < kFirstPullPoints))
+            return pullTrackPage(done, st);
+        if (st->first && !st->newest.isEmpty())
+            m_sync.setValue(QStringLiteral("lastTrackPull"), st->newest);
+        if (st->changed)
+            emit phoneTracksChanged();
+        done({});
+    });
+}
 
 // Step 5 (spec 6.4). Every live catch with a photo version and no file is fetched, one at a time. A 404 (the phone
 // may not have uploaded yet) is no failure: it counts one try for that version in sync_state, photoTries:<id>:<version>,

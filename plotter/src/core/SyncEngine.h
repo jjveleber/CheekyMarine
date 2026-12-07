@@ -111,6 +111,9 @@ private:
 
     // Step 4: pull the account's catches (paged by serverUpdatedAt), then push the pending ones.
     void pullCatchPage(Done done, bool changed);
+    // Step 7 (spec 6.6): one page of other devices' track chunks.
+    struct TrackPull;
+    void pullTrackPage(Done done, std::shared_ptr<TrackPull> st);
     bool mergeRemoteCatch(const Catch& rec); // true when the local row changed
     // Step 5 (spec 6.4): one catch at a time from `list`.
     void fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, Done done);
