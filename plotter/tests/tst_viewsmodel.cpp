@@ -473,6 +473,7 @@ private slots:
         QVERIFY(d.call().value("on").toBool());
         QSignalSpy callSpy(&d, &ViewDraft::callChanged);
         d.setCall("bar", "left");
+        QCOMPARE(d.call().value("bar").toString(), QStringLiteral("bottom")); // the rejected value changed nothing
         d.setCall("nope", "x");
         d.setCall("bar", "bottom");
         QVERIFY(!d.dirty());

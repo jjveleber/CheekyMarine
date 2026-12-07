@@ -14,7 +14,7 @@ constexpr qint64 kStaleAfterS = 7 * 3600; // wa-creel STALE_AFTER_S
 constexpr qint64 kStepS = 15 * 60;
 constexpr double kNearestNm = 2.0;
 constexpr double kMetersPerNm = 1852.0;
-const QString kGrey = QStringLiteral("#9aa3ab");
+const QString kGray = QStringLiteral("#9aa3ab");
 const LatLon kSeattle{47.6, -122.3};
 
 QString nmText(double meters) { return QString::number(meters / kMetersPerNm, 'f', 1) + QStringLiteral(" nm"); }
@@ -29,7 +29,24 @@ bool pointInRing(LatLon p, const QList<LatLon>& ring)
     }
     return inside;
 }
+
+// The Area slot's name for an area: its side ("east flank"), else its name.
+QString label(const CallArea& a) { return a.side.isEmpty() ? a.name : a.side; }
 } // namespace
+
+std::optional<GeoBox> viewBox(double w, double h, const std::function<LatLon(QPointF)>& toCoordinate)
+{
+    if (w < 1 || h < 1) return std::nullopt;
+    GeoBox b{90, 180, -90, -180};
+    for (const QPointF px : {QPointF(0, 0), QPointF(w, 0), QPointF(0, h), QPointF(w, h)}) {
+        const LatLon c = toCoordinate(px);
+        b.south = std::min(b.south, c.lat);
+        b.north = std::max(b.north, c.lat);
+        b.west = std::min(b.west, c.lon);
+        b.east = std::max(b.east, c.lon);
+    }
+    return b;
+}
 
 FishingCall::FishingCall(CallStore& store, VesselModel& vessel, Settings& settings, std::function<QDateTime()> now,
                          QObject* parent)
@@ -41,6 +58,8 @@ FishingCall::FishingCall(CallStore& store, VesselModel& vessel, Settings& settin
     m_tick.setInterval(60 * 1000);
     connect(&m_tick, &QTimer::timeout, this, &FishingCall::timeChanged);
     m_tick.start();
+    // Whatever moved the fields (tick, chosen time, units) is the base for onVessel's next compare.
+    connect(this, &FishingCall::timeChanged, this, [this] { m_fieldsKey = fieldsKey(); });
     reload();
 }
 
@@ -57,9 +76,9 @@ void FishingCall::reload()
     m_state.reset();
     if (const auto body = m_store.areas())
         if (auto areas = parseCallAreas(*body)) m_areas = std::move(*areas);
-    m_areaBoxes.clear();
-    for (const CallArea& a : m_areas) {
-        if (a.ring.isEmpty()) continue;
+    m_boxes.clear();
+    m_containsAt.reset();
+    for (const CallArea& a : m_areas) { // parseCallAreas gives every ring at least four points
         Box b{a.ring[0].lat, a.ring[0].lon, a.ring[0].lat, a.ring[0].lon};
         for (const LatLon& p : a.ring) {
             b.south = std::min(b.south, p.lat);
@@ -67,28 +86,25 @@ void FishingCall::reload()
             b.west = std::min(b.west, p.lon);
             b.east = std::max(b.east, p.lon);
         }
-        m_areaBoxes.insert(a.id, b);
+        m_boxes.append(b);
     }
     m_inView = inViewIds();
-    if (const auto body = m_store.state()) {
-        if (auto state = parseCallState(*body)) {
-            m_state = std::move(*state);
-            // Ids with no outline are skipped, never drawn from a guess (spec 6.3).
-            int unknown = 0;
-            for (auto it = m_state->series.begin(); it != m_state->series.end();) {
-                if (area(it.key())) {
-                    ++it;
-                } else {
-                    it = m_state->series.erase(it);
-                    ++unknown;
-                }
+    if (auto state = m_store.parsedState()) { // the store's parse: a new call is parsed once
+        m_state = std::move(*state);
+        // Ids with no outline are skipped, never drawn from a guess (spec 6.3).
+        int unknown = 0;
+        for (auto it = m_state->series.begin(); it != m_state->series.end();) {
+            if (area(it.key())) {
+                ++it;
+            } else {
+                it = m_state->series.erase(it);
+                ++unknown;
             }
-            if (unknown > 0)
-                qInfo().noquote() << QStringLiteral("Fishing call: %1 area id(s) in the call have no outline, skipped")
-                                         .arg(unknown);
         }
+        if (unknown > 0)
+            qInfo().noquote() << QStringLiteral("Fishing call: %1 area id(s) in the call have no outline, skipped")
+                                     .arg(unknown);
     }
-    m_fieldsKey = fieldsKey();
     emit changed();
     emit timeChanged();
 }
@@ -106,10 +122,10 @@ std::optional<QSet<QString>> FishingCall::inViewIds() const
 {
     if (!m_view) return std::nullopt;
     QSet<QString> out;
-    for (auto it = m_areaBoxes.cbegin(); it != m_areaBoxes.cend(); ++it) {
-        const Box& b = it.value();
+    for (qsizetype i = 0; i < m_areas.size(); ++i) {
+        const Box& b = m_boxes[i];
         if (b.south <= m_view->north && b.north >= m_view->south && b.west <= m_view->east && b.east >= m_view->west)
-            out.insert(it.key());
+            out.insert(m_areas[i].id);
     }
     return out;
 }
@@ -251,11 +267,21 @@ const CallArea* FishingCall::area(const QString& id) const
     return nullptr;
 }
 
+// The first area whose ring holds p; a point outside an area's box skips its ring.
 const CallArea* FishingCall::containing(LatLon p) const
 {
-    for (const CallArea& a : m_areas)
-        if (pointInRing(p, a.ring)) return &a;
-    return nullptr;
+    if (m_containsAt && m_containsAt->lat == p.lat && m_containsAt->lon == p.lon) return m_contains;
+    m_contains = nullptr;
+    for (qsizetype i = 0; i < m_areas.size(); ++i) {
+        const Box& b = m_boxes[i];
+        if (p.lat < b.south || p.lat > b.north || p.lon < b.west || p.lon > b.east) continue;
+        if (pointInRing(p, m_areas[i].ring)) {
+            m_contains = &m_areas[i];
+            break;
+        }
+    }
+    m_containsAt = p;
+    return m_contains;
 }
 
 // wa-creel nearestArea: by centroid distance. *meters is set when an area is returned.
@@ -318,7 +344,7 @@ QVariantMap FishingCall::sheet(const QString& areaId) const
         m[QStringLiteral("best")] = lines.best;
     } else {
         m[QStringLiteral("word")] = QStringLiteral("No call");
-        m[QStringLiteral("color")] = kGrey;
+        m[QStringLiteral("color")] = kGray;
         m[QStringLiteral("bottom")] = QString();
         m[QStringLiteral("bait")] = QString();
         m[QStringLiteral("depth")] = sheetLines(AreaInfo{}, *a, units).depth;
@@ -337,7 +363,7 @@ QVariantMap FishingCall::sheet(const QString& areaId) const
     for (int i = 0; i < steps.size(); ++i) {
         if (steps[i] == at) stripIndex = i;
         const int j = s ? stepIndex(m_state->times, steps[i]) : -1;
-        strip.append(j >= 0 ? scoreColor(s->score[j]).name() : kGrey);
+        strip.append(j >= 0 ? scoreColor(s->score[j]).name() : kGray);
     }
     m[QStringLiteral("strip")] = strip;
     m[QStringLiteral("stripIndex")] = stripIndex;
@@ -381,15 +407,13 @@ QString FishingCall::fieldValue(Field f) const
     switch (f) {
     case Field::Area:
         if (!p) return QStringLiteral("No position");
-        return a ? a->side : QStringLiteral("Open water");
+        return a ? label(*a) : QStringLiteral("Open water");
     case Field::Call:
         if (k < 0) return QStringLiteral("No call");
         return callWord(s->state[k]) + QStringLiteral(", ") + QString::number(std::lround(s->score[k] * 100));
     case Field::BottomSpeed: {
         if (k < 0) return QStringLiteral("--");
-        const SpeedUnit u = m_settings.unitPrefs().speed;
-        const double factor = u == SpeedUnit::Knots ? 1.0 : u == SpeedUnit::Mph ? kMetersPerNm / 1609.344 : 1.852;
-        return QString::number(std::round(s->speedKt[k] * factor * 10.0) / 10.0 + 0.0, 'f', 1);
+        return QString::number(std::round(fromKnots(s->speedKt[k], m_settings.unitPrefs().speed) * 10.0) / 10.0 + 0.0, 'f', 1);
     }
     default:
         return QString();
@@ -405,7 +429,7 @@ QString FishingCall::fieldUnit(Field f) const
         double m = 0;
         const CallArea* n = nearest(*p, &m);
         if (!n || m > kNearestNm * kMetersPerNm) return QString();
-        return QStringLiteral("Nearest: ") + n->side + QStringLiteral(", ") + nmText(m);
+        return QStringLiteral("Nearest: ") + label(*n) + QStringLiteral(", ") + nmText(m);
     }
     case Field::BottomSpeed:
         return unitLabel(Field::Sog, VesselState{}, m_settings.unitPrefs());
@@ -424,8 +448,6 @@ QString FishingCall::fieldsKey() const
 // Position updates arrive many times a second; signal only when a call field changes.
 void FishingCall::onVessel()
 {
-    const QString key = fieldsKey();
-    if (key == m_fieldsKey) return;
-    m_fieldsKey = key;
-    emit timeChanged();
+    if (fieldsKey() == m_fieldsKey) return;
+    emit timeChanged(); // sets m_fieldsKey
 }

@@ -23,9 +23,9 @@ constexpr SizeName kSizes[] = {{SlotSize::Small, u"small"}, {SlotSize::Medium, u
 constexpr std::array<Field, 12> kFields{Field::Depth,     Field::Sog,      Field::Stw,  Field::Cog,  Field::Heading,
                                         Field::WaterTemp, Field::Position, Field::Time, Field::Rpm,  Field::Area,
                                         Field::Call,      Field::BottomSpeed};
+} // namespace
 
 bool isCallField(Field f) { return f == Field::Area || f == Field::Call || f == Field::BottomSpeed; }
-} // namespace
 
 QList<SlotConfig> defaultSlots() {
     return {

@@ -12,6 +12,7 @@
 QColor scoreColor(double score);          // wa-creel RAMP, clamped to [0,1]; NaN reads as 0
 QString callWord(const QString& state);   // "Fish now", "Fair", "Marginal", else "Nothing yet"
 QString strengthWord(double fed);         // strong >= 0.66, moderate >= 0.33, light > 0.1, else none
+double fromKnots(double kt, SpeedUnit u); // a call speed (knots) in the speed unit
 
 struct BestWindow {
     QDateTime start, end, peakAt;

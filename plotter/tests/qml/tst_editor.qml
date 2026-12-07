@@ -1015,7 +1015,11 @@ TestCase {
         ["call-on", ["On", "Off"]], ["call-areas", ["Show", "Hide"]], ["call-fill", ["Light", "Medium", "Strong"]],
         ["call-night", ["Real colors dimmed", "Red strength", "Hide"]], ["call-bar", ["Bottom", "Top"]],
         ["call-barMode", ["When tapped", "Always"]], ["call-barCounts", ["On", "Off"]],
-        ["call-chip", ["Always", "Only when stale"]]]
+        ["call-chip", ["After a touch", "Only when stale"]]]
+    // The shipped Fishing view's call values, as the rows show them (the On row aside).
+    readonly property var shippedFishCall: ({
+        "call-areas": "Show", "call-fill": "Medium", "call-night": "Real colors dimmed", "call-bar": "Bottom",
+        "call-barMode": "When tapped", "call-barCounts": "On", "call-chip": "After a touch" })
     function callButtons(row) {
         return H.findAll(row, it => it.isBigButton === true).sort((a, b) => a.x - b.x)
     }
@@ -1034,6 +1038,9 @@ TestCase {
             const row = find(sheet, r[0])
             verify(row.visible, r[0] + " visible")
             compare(callButtons(row).map(b => b.text), r[1], r[0] + " buttons")
+            for (const b of callButtons(row))
+                verify(b.width >= Units.mm(12) - 0.5 && b.height >= Units.mm(12) - 0.5,
+                       r[0] + " " + b.text + " is " + b.width + "x" + b.height)
             const y = H.box(row, sheet).y
             verify(y > lastY, r[0] + " in order")
             lastY = y
@@ -1052,7 +1059,7 @@ TestCase {
         tapShown(callButtons(find(sheet, "call-on"))[0])
         compare(fixture.draft.call.on, true)
     }
-    function test_callOffGreys() {
+    function test_callOffGrays() {
         const sheet = openSetup(makeMain(1280, 800), "shipped-fish")
         fixture.draft.setCall("on", false)
         verify(find(sheet, "call-on").enabled, "On row stays usable")
@@ -1061,7 +1068,7 @@ TestCase {
             verify(!row.enabled, r[0] + " disabled")
             const hl = callButtons(row).filter(b => b.highlighted)
             compare(hl.length, 1, r[0] + " keeps its highlighted value")
-            compare(hl[0].text, r[1][r[1].indexOf(hl[0].text)])
+            compare(hl[0].text, shippedFishCall[r[0]], r[0] + " shows the shipped value")
         }
         compare(callButtons(find(sheet, "call-bar")).filter(b => b.highlighted)[0].text, "Bottom")
     }

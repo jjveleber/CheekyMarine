@@ -58,6 +58,11 @@ QString strengthWord(double fed)
     return QStringLiteral("none");
 }
 
+double fromKnots(double kt, SpeedUnit u)
+{
+    return u == SpeedUnit::Knots ? kt : u == SpeedUnit::Mph ? kt * 1852.0 / 1609.344 : kt * 1.852;
+}
+
 AreaInfo areaAt(const CallSeries& s, int idx, const QList<QDateTime>& times)
 {
     AreaInfo r;
@@ -124,10 +129,7 @@ SheetLines sheetLines(const AreaInfo& info, const CallArea& area, const UnitPref
     else if (info.lastPush) l.bait = cap + QStringLiteral(", last push ") + clock12(*info.lastPush);
     else l.bait = cap + QStringLiteral(", fading");
 
-    const double k = units.speed == SpeedUnit::Knots ? 1.0
-                     : units.speed == SpeedUnit::Mph ? 1852.0 / 1609.344
-                                                     : 1.852;
-    l.bottom = QString::number(std::round(info.speedKt * k * 10.0) / 10.0 + 0.0, 'f', 1) + QLatin1Char(' ') +
+    l.bottom = QString::number(std::round(fromKnots(info.speedKt, units.speed) * 10.0) / 10.0 + 0.0, 'f', 1) + QLatin1Char(' ') +
                unitLabel(Field::Sog, VesselState{}, units) + QStringLiteral(", ") + info.trend;
 
     if (!info.best) {

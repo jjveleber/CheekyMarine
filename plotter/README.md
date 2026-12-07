@@ -223,6 +223,9 @@ options of `cheekyplotter` (not in `--help`):
 - `--screenshot PATH --screenshot-after-ms N`: saves a grab of the window N ms after start;
   repeatable, paired in order.
 - `--exit-after-ms N`: quits N ms after start (for scripted renders).
+- `--no-call-fetch`: does not check wa-creel for the fishing call at start or every 15 min (Update
+  now in Settings still does); the cached call shows. Runs with `--screenshot`, `--exit-after-ms`
+  or `--pan-path` skip the check the same way, so dev runs and renders leave the live server alone.
 - `--frame-stats`: at quit prints two lines. `frame-stats: frames N max M ms p99 P ms over50 K` is
   the intervals between redraws, in ms (the scene redraws on demand, so an idle gap counts too).
   `track-writes: writes N max M ms p99 P ms over50 K` is the main-thread time inside each
@@ -236,7 +239,9 @@ options of `cheekyplotter` (not in `--help`):
   `CM_PACKS_DIR=... plotter/tools/run-dev.sh plotter/tests/fixtures/n2k/navigating.log --record --frame-stats --seed-track 7200 --exit-after-ms 90000 --data DIR`
   (the last `--data` wins over run-dev's temporary one). It writes a 7200-plus-point line about
   once a second after the first fix (expect about 50 to 85 writes in 90 s) and prints the
-  frame-stats and track-writes lines at quit.
+  frame-stats and track-writes lines at quit. Since PR #167 these runs (`--exit-after-ms`) do not
+  start the fishing call fetcher, so a new measurement is not like-for-like with ones taken before
+  it (for example the 46% render-thread baseline), which had a check at start and every 15 min.
 - `--seed-track N`: prepends N synthetic points along the navigating route to every active-track
   write, for the #46 measurement; nothing is stored.
 - `--position LAT,LON`: centers the chart there while the vessel has no position (a fix wins); a

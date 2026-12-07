@@ -148,6 +148,7 @@ Rectangle {
                     height: bars.height
                     // A step outside the call: an empty mark on the base line.
                     Rectangle {
+                        objectName: "dayBarEmpty"
                         visible: !modelData.inCall
                         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
                         width: Math.max(2, parent.width - 2)
@@ -157,6 +158,7 @@ Rectangle {
                         border.width: 1
                     }
                     Rectangle {
+                        objectName: "dayBarCount"
                         visible: modelData.inCall && bar.barsShown && modelData.count > 0
                         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
                         width: Math.max(1, parent.width - 1)

@@ -168,7 +168,7 @@ Item {
                 }
 
                 // Fishing call (spec 6.1): one row of buttons per setting, for a chart view only. With
-                // On off the other rows are greyed and keep their values.
+                // On off the other rows are grayed and keep their values.
                 Heading {
                     objectName: "call-heading"
                     visible: sheet.draft.chart !== "none"
@@ -183,7 +183,7 @@ Item {
                         ["bar", "Bar position", [["bottom", "Bottom"], ["top", "Top"]]],
                         ["barMode", "Bar shows", [["tap", "When tapped"], ["always", "Always"]]],
                         ["barCounts", "Counts on the bar", [["on", "On"], ["off", "Off"]]],
-                        ["chip", "Call chip", [["always", "Always"], ["stale", "Only when stale"]]]
+                        ["chip", "Call chip", [["always", "After a touch"], ["stale", "Only when stale"]]]
                     ]
                     Column {
                         id: callSetting
