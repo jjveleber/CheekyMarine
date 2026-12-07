@@ -1,4 +1,5 @@
 #include "core/CallDay.h"
+#include <QLocale>
 #include "core/Sun.h"
 #include <QTimeZone>
 
@@ -13,7 +14,6 @@ qint64 floorDiv(qint64 a, qint64 b)
     return (a % b != 0 && a < 0) ? q - 1 : q;
 }
 QDateTime fromMs(qint64 ms) { return QDateTime::fromMSecsSinceEpoch(ms); }
-QString hm(const QDateTime& t) { return t.toLocalTime().toString(QStringLiteral("HH:mm")); }
 
 // "now", "42 min", "1 h 15 m" (state-model.js countdown).
 QString countdown(const QDateTime& from, const QDateTime& to)
@@ -67,11 +67,16 @@ int stepIndex(const QList<QDateTime>& times, const QDateTime& t)
     return -1;
 }
 
+QString clock12(const QDateTime& t)
+{
+    return QLocale::c().toString(t.toLocalTime(), QStringLiteral("h:mm AP"));
+}
+
 QString lookingAtCopy(const QDateTime& chosen, const QDateTime& now, const DayWindow& day)
 {
     const qint64 diff = chosen.toMSecsSinceEpoch() - now.toMSecsSinceEpoch();
-    if (qAbs(diff) < kMin) return QStringLiteral("Now \u00B7 ") + hm(chosen);
+    if (qAbs(diff) < kMin) return QStringLiteral("Now \u00B7 ") + clock12(chosen);
     const QString when = diff > 0 ? QStringLiteral("in ") + countdown(now, chosen) : countdown(chosen, now) + QStringLiteral(" ago");
     const QString prefix = day.tomorrow ? QStringLiteral("Tomorrow ") : QString();
-    return prefix + hm(chosen) + QStringLiteral(" \u00B7 ") + when;
+    return prefix + clock12(chosen) + QStringLiteral(" \u00B7 ") + when;
 }

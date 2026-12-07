@@ -49,7 +49,7 @@ public:
 
 QString hhmm(const QByteArray& stateJson)
 {
-    return QStringLiteral("New call from ") + parseCallState(stateJson)->generatedAt.toLocalTime().toString(QStringLiteral("HH:mm"));
+    return QStringLiteral("New call from ") + parseCallState(stateJson)->generatedAt.toLocalTime().toString(QStringLiteral("h:mm AP"));
 }
 }
 

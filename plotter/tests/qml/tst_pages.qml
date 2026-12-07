@@ -1420,8 +1420,8 @@ TestCase {
                                              call: callInfoStub, fetcher: callFetcherStub })
         verify(page, "SettingsPage")
         verify(H.findAll(page, it => it.text === "Fishing call" && it.visible).length === 1, "the block title")
-        compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 16:07")
-        compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 15:39")
+        compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 4:07 PM")
+        compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 3:39 PM")
         compare(H.byName(page, "callResult").text, "No change")
         callFetcherStub.lastResult = "Could not reach wa-creel"
         compare(H.byName(page, "callResult").text, "Could not reach wa-creel")
@@ -1520,7 +1520,7 @@ TestCase {
         const text = rowTexts(row)
         verify(text.indexOf("0.6 nm") >= 0, text)
         verify(text.indexOf("10 min") >= 0, text)
-        verify(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(text), text)
+        verify(/\d{4}-\d{2}-\d{2} \d{1,2}:\d{2} (AM|PM)/.test(text), text)
     }
 
     function test_tracksShowHideToggle() {

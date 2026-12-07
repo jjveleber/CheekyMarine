@@ -104,7 +104,7 @@ QString widestSample(Field field) {
     case Field::Heading: return QStringLiteral("359");
     case Field::WaterTemp: return QStringLiteral("999.9");
     case Field::Position: return QStringLiteral("89°59.999'N\n122°59.999'W");
-    case Field::Time: return QStringLiteral("88:88:88");
+    case Field::Time: return QStringLiteral("88:88:88 PM");
     case Field::Rpm: return QStringLiteral("9999");
     case Field::Area: return QStringLiteral("southeast flank (2)");
     case Field::Call: return QStringLiteral("Nothing yet, 100");

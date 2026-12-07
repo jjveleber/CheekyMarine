@@ -10,7 +10,7 @@ const bool kTz = (setenv("TZ", "America/Los_Angeles", 1), tzset(), true);
 const LatLon kSeattle{47.6, -122.3};
 QDateTime D(const char* s) { return QDateTime::fromString(QString::fromLatin1(s), Qt::ISODate); }
 qint64 ms(const QDateTime& d) { return d.toMSecsSinceEpoch(); }
-QString hm(const QDateTime& d) { return d.toLocalTime().toString(QStringLiteral("HH:mm")); }
+QString hm(const QDateTime& d) { return d.toLocalTime().toString(QStringLiteral("h:mm AP")); }
 int minutesApart(const QDateTime& a, const QDateTime& b) { return int(qAbs(ms(a) - ms(b)) / 60000); }
 } // namespace
 
@@ -29,8 +29,8 @@ private slots:
         QVERIFY(!w.tomorrow);
         QVERIFY(minutesApart(w.dawn, D("2026-10-19T07:03:00-07:00")) <= 2);
         QVERIFY(minutesApart(w.dusk, D("2026-10-19T18:47:00-07:00")) <= 2);
-        QCOMPARE(hm(w.start), QStringLiteral("03:00"));
-        QCOMPARE(hm(w.end), QStringLiteral("22:45"));
+        QCOMPARE(hm(w.start), QStringLiteral("3:00 AM"));
+        QCOMPARE(hm(w.end), QStringLiteral("10:45 PM"));
     }
     void flipsToTomorrow()
     {
@@ -75,11 +75,11 @@ private slots:
         DayWindow today, tomorrow;
         tomorrow.tomorrow = true;
         const QString dot = QStringLiteral(" · ");
-        QCOMPARE(lookingAtCopy(D("2026-10-19T10:25:00-07:00"), now, today), QStringLiteral("Now") + dot + QStringLiteral("10:25"));
-        QCOMPARE(lookingAtCopy(D("2026-10-19T13:00:00-07:00"), now, today), QStringLiteral("13:00") + dot + QStringLiteral("in 2 h 34 m"));
-        QCOMPARE(lookingAtCopy(D("2026-10-19T09:00:00-07:00"), now, today), QStringLiteral("09:00") + dot + QStringLiteral("1 h 25 m ago"));
-        QCOMPARE(lookingAtCopy(D("2026-10-20T13:00:00-07:00"), now, tomorrow), QStringLiteral("Tomorrow 13:00") + dot + QStringLiteral("in 26 h 34 m"));
-        QCOMPARE(lookingAtCopy(D("2026-10-19T10:50:30-07:00"), now, today), QStringLiteral("10:50") + dot + QStringLiteral("in 25 min"));
+        QCOMPARE(lookingAtCopy(D("2026-10-19T10:25:00-07:00"), now, today), QStringLiteral("Now") + dot + QStringLiteral("10:25 AM"));
+        QCOMPARE(lookingAtCopy(D("2026-10-19T13:00:00-07:00"), now, today), QStringLiteral("1:00 PM") + dot + QStringLiteral("in 2 h 34 m"));
+        QCOMPARE(lookingAtCopy(D("2026-10-19T09:00:00-07:00"), now, today), QStringLiteral("9:00 AM") + dot + QStringLiteral("1 h 25 m ago"));
+        QCOMPARE(lookingAtCopy(D("2026-10-20T13:00:00-07:00"), now, tomorrow), QStringLiteral("Tomorrow 1:00 PM") + dot + QStringLiteral("in 26 h 34 m"));
+        QCOMPARE(lookingAtCopy(D("2026-10-19T10:50:30-07:00"), now, today), QStringLiteral("10:50 AM") + dot + QStringLiteral("in 25 min"));
     }
     void dstDays()
     {

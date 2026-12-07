@@ -1,5 +1,6 @@
 #include "CallFetcher.h"
 #include "CallData.h"
+#include "CallDay.h"
 #include "CallStore.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -94,7 +95,7 @@ void CallFetcher::onState(const HttpGetter::Reply& r)
     }
     m_changed = true;
     const auto st = parseCallState(r.body);
-    m_stateResult = QStringLiteral("New call from ") + st->generatedAt.toLocalTime().toString(QStringLiteral("HH:mm"));
+    m_stateResult = QStringLiteral("New call from ") + clock12(st->generatedAt);
     fetchAreas();
 }
 

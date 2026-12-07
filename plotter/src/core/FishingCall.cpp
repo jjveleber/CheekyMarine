@@ -16,7 +16,6 @@ constexpr double kMetersPerNm = 1852.0;
 const QString kGrey = QStringLiteral("#9aa3ab");
 const LatLon kSeattle{47.6, -122.3};
 
-QString hm(const QDateTime& t) { return t.toLocalTime().toString(QStringLiteral("HH:mm")); }
 QString nmText(double meters) { return QString::number(meters / kMetersPerNm, 'f', 1) + QStringLiteral(" nm"); }
 
 // wa-creel pointInRing: even-odd ray cast with x = lon, y = lat.
@@ -195,7 +194,7 @@ QVariantMap FishingCall::day() const
         if (t == nowStep) nowIndex = i;
         const int k = m_state ? stepIndex(m_state->times, t) : -1;
         list.append(QVariantMap{{QStringLiteral("t"), t.toMSecsSinceEpoch()},
-                                {QStringLiteral("label"), hm(t)},
+                                {QStringLiteral("label"), clock12(t)},
                                 {QStringLiteral("count"), k >= 0 ? counts.value(k) : 0},
                                 {QStringLiteral("inCall"), k >= 0}});
     }
@@ -213,9 +212,9 @@ QString FishingCall::chip() const
 {
     if (!m_state) return QStringLiteral("No fishing call yet: connect to a network");
     if (step() < 0) return QStringLiteral("No call for this time");
-    const QString from = QStringLiteral("Call from ") + hm(m_state->generatedAt);
+    const QString from = QStringLiteral("Call from ") + clock12(m_state->generatedAt);
     if (chipAlert()) return from + QStringLiteral(" is old");
-    return from + QStringLiteral(", good to ") + hm(m_state->times.last());
+    return from + QStringLiteral(", good to ") + clock12(m_state->times.last());
 }
 
 bool FishingCall::chipAlert() const

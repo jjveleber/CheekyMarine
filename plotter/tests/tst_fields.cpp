@@ -124,9 +124,9 @@ private slots:
         VesselState s;
         s.gnssTime = 3661.0;  // 01:01:01 UTC on 1970-01-01
         s.t = 7200.0;
-        QCOMPARE(fv(Field::Time, s), QStringLiteral("01:01:01"));
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("1:01:01 AM"));
         s.gnssTime.reset();  // fallback to t
-        QCOMPARE(fv(Field::Time, s), QStringLiteral("02:00:00"));
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("2:00:00 AM"));
         QCOMPARE(fv(Field::Time, VesselState{}), QStringLiteral("--"));
         QCOMPARE(unitLabel(Field::Time, s, {}), QString());
     }

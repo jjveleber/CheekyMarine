@@ -40,12 +40,13 @@ Item {
     }
     function round4(x) { return Math.round(x * 10000) / 10000 }
 
-    // "Oct 25 16:07" in local time, or `none` for a missing or invalid time.
+    // "Oct 25 4:07 PM" in local time, or `none` for a missing or invalid time.
     readonly property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     function callTime(d, none) {
         if (!d || isNaN(d.getTime())) return none
         const two = n => (n < 10 ? "0" : "") + n
-        return monthNames[d.getMonth()] + " " + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes())
+        return monthNames[d.getMonth()] + " " + d.getDate() + " " + (d.getHours() % 12 || 12) + ":" + two(d.getMinutes())
+               + (d.getHours() < 12 ? " AM" : " PM")
     }
 
     // Why Settings refused the depths (Settings::depthsProblem), worded in the current depth unit.

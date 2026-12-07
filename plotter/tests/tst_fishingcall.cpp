@@ -112,7 +112,7 @@ private slots:
         QVERIFY(r.call->hasCall());
         QVERIFY(r.call->atNow());
         QCOMPARE(r.call->step(), 28); // 16:00 is 28 steps after 09:00
-        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39, good to 21:00"));
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to 9:00 PM"));
         QVERIFY(!r.call->chipAlert());
     }
     void pastEndOfCall()
@@ -139,18 +139,18 @@ private slots:
         const QDateTime gen = r.state().generatedAt;
         r.now = gen.addSecs(6 * 3600 + 59 * 60);
         r.call->reload();
-        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39, good to 21:00"));
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM, good to 9:00 PM"));
         QVERIFY(!r.call->chipAlert());
         r.now = gen.addSecs(7 * 3600 + 60);
         r.call->reload();
         QVERIFY(r.call->step() >= 0);
-        QCOMPARE(r.call->chip(), QStringLiteral("Call from 15:39 is old"));
+        QCOMPARE(r.call->chip(), QStringLiteral("Call from 3:39 PM is old"));
         QVERIFY(r.call->chipAlert());
 
         QJsonObject o = stateObject();
         o.insert(QStringLiteral("stale"), true);
         Rig flagged(toJson(o));
-        QCOMPARE(flagged.call->chip(), QStringLiteral("Call from 15:39 is old"));
+        QCOMPARE(flagged.call->chip(), QStringLiteral("Call from 3:39 PM is old"));
         QVERIFY(flagged.call->chipAlert());
     }
     void missing()
@@ -394,7 +394,7 @@ private slots:
         for (int i = 0; i < steps.size(); ++i) {
             const QVariantMap m = steps[i].toMap();
             const QDateTime t = QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("t")).toLongLong());
-            QCOMPARE(m.value(QStringLiteral("label")).toString(), t.toLocalTime().toString(QStringLiteral("HH:mm")));
+            QCOMPARE(m.value(QStringLiteral("label")).toString(), t.toLocalTime().toString(QStringLiteral("h:mm AP")));
             const int k = stepIndex(st.times, t);
             QCOMPARE(m.value(QStringLiteral("inCall")).toBool(), k >= 0);
             if (k < 0) {
@@ -408,7 +408,7 @@ private slots:
         }
         QVERIFY(outside > 0);
         QVERIFY(fish > 0);
-        QCOMPARE(day.value(QStringLiteral("lookingAt")).toString(), QStringLiteral("Now · 16:07"));
+        QCOMPARE(day.value(QStringLiteral("lookingAt")).toString(), QStringLiteral("Now · 4:07 PM"));
         QVERIFY(day.contains(QStringLiteral("dawn")) && day.contains(QStringLiteral("dusk")));
     }
     // Spec 6.5: the bars count only the areas in view. The box below holds 47.7388_122.4417 (fish

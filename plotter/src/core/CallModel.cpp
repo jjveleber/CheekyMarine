@@ -1,4 +1,5 @@
 #include "core/CallModel.h"
+#include "core/CallDay.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,7 +19,6 @@ constexpr Stop kRamp[] = {
 };
 constexpr int kRampN = sizeof(kRamp) / sizeof(kRamp[0]);
 
-QString hm(const QDateTime& t) { return t.toLocalTime().toString(QStringLiteral("HH:mm")); }
 
 QString depthText(int ft, DepthUnit u)
 {
@@ -122,7 +122,7 @@ SheetLines sheetLines(const AreaInfo& info, const CallArea& area, const UnitPref
     cap[0] = cap[0].toUpper();
     if (word == QLatin1String("none")) l.bait = QStringLiteral("No bait memory");
     else if (info.pushing) l.bait = cap + QStringLiteral(", pushing up now");
-    else if (info.lastPush) l.bait = cap + QStringLiteral(", last push ") + hm(*info.lastPush);
+    else if (info.lastPush) l.bait = cap + QStringLiteral(", last push ") + clock12(*info.lastPush);
     else l.bait = cap + QStringLiteral(", fading");
 
     const double k = units.speed == SpeedUnit::Knots ? 1.0
@@ -135,7 +135,7 @@ SheetLines sheetLines(const AreaInfo& info, const CallArea& area, const UnitPref
         l.best = QStringLiteral("No window in the next 12 h");
     } else {
         const BestWindow& b = *info.best;
-        l.best = hm(b.start) + QStringLiteral(" to ") + hm(b.end) + QStringLiteral(", peak ") + hm(b.peakAt);
+        l.best = clock12(b.start) + QStringLiteral(" to ") + clock12(b.end) + QStringLiteral(", peak ") + clock12(b.peakAt);
         if (b.tier != QLatin1String("fish")) l.best += QStringLiteral(", ") + callWord(b.tier).toLower();
     }
 

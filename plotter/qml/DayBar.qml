@@ -167,8 +167,8 @@ Rectangle {
         // Dawn, dusk, now and tomorrow under the bars.
         Repeater {
             model: bar.steps.length === 0 ? [] : [
-                { text: Qt.formatTime(new Date(bar.day.dawn), "HH:mm"), x: bar.xAt(bar.day.dawn) },
-                { text: Qt.formatTime(new Date(bar.day.dusk), "HH:mm"), x: bar.xAt(bar.day.dusk) },
+                { text: new Date(bar.day.dawn).toLocaleTimeString(Qt.locale("C"), "h:mm AP"), x: bar.xAt(bar.day.dawn) },
+                { text: new Date(bar.day.dusk).toLocaleTimeString(Qt.locale("C"), "h:mm AP"), x: bar.xAt(bar.day.dusk) },
                 { text: "Now", x: bar.day.nowIndex >= 0 ? (bar.day.nowIndex + 0.5) * bar.stepW : -1 }
             ]
             Label {

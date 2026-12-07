@@ -15,7 +15,7 @@ QList<QDateTime> makeTimes()
     for (int i = 0; i < 13; ++i) t << QDateTime::fromMSecsSinceEpoch(T0 + i * 900000, QTimeZone::UTC);
     return t;
 }
-QString hm(const QList<QDateTime>& t, int i) { return t[i].toLocalTime().toString(QStringLiteral("HH:mm")); }
+QString hm(const QList<QDateTime>& t, int i) { return t[i].toLocalTime().toString(QStringLiteral("h:mm AP")); }
 qint64 ms(const QDateTime& d) { return d.toMSecsSinceEpoch(); }
 
 CallSeries series()
@@ -142,7 +142,7 @@ private slots:
         QCOMPARE(sheetLines(i, area, u).bait, QStringLiteral("Moderate, pushing up now"));
         i.pushing = false;
         i.lastPush = QDateTime::fromMSecsSinceEpoch(T0 - 2 * 3600000 - 20 * 60000, QTimeZone::UTC); // 09:40 local
-        QCOMPARE(sheetLines(i, area, u).bait, QStringLiteral("Moderate, last push 09:40"));
+        QCOMPARE(sheetLines(i, area, u).bait, QStringLiteral("Moderate, last push 9:40 AM"));
         i.lastPush.reset();
         QCOMPARE(sheetLines(i, area, u).bait, QStringLiteral("Moderate, fading"));
     }

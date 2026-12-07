@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include "core/Settings.h"
 #include "core/Slots.h"
 #include "core/Store.h"
@@ -142,8 +143,9 @@ private slots:
     // sample counts characters: digits share one advance width in the digit font).
     void widestSamples() {
         VesselState s;
-        s.t = 86399;
-        s.gnssTime = 86399;
+        // 12:59:59 PM local: the widest 12-hour reading, whatever the time zone.
+        s.t = QDateTime(QDate(2026, 1, 1), QTime(12, 59, 59)).toSecsSinceEpoch();
+        s.gnssTime = s.t;
         s.depthM = 9999 * 0.3048;
         s.sogMs = 99.9 * 1852.0 / 3600.0;
         s.stwMs = s.sogMs;

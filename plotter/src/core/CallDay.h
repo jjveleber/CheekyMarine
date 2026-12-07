@@ -20,5 +20,8 @@ DayWindow dayWindow(const QDateTime& now, LatLon at);
 // Index of t (floored to 15 min) in times, -1 when it is not on the axis.
 int stepIndex(const QList<QDateTime>& times, const QDateTime& t);
 
-// "Now \u00B7 HH:mm" within a minute of now, else "[Tomorrow ]HH:mm \u00B7 in 2 h 34 m" or "... 1 h 25 m ago" (local HH:mm).
+// Local clock time on the 12-hour clock, always English AM/PM: "2:20 PM".
+QString clock12(const QDateTime& t);
+
+// "Now \u00B7 h:mm AP" within a minute of now, else "[Tomorrow ]h:mm AP \u00B7 in 2 h 34 m" or "... 1 h 25 m ago" (local 12-hour).
 QString lookingAtCopy(const QDateTime& chosen, const QDateTime& now, const DayWindow& day);

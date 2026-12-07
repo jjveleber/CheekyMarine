@@ -1,5 +1,6 @@
 #include "Tracks.h"
 #include <QDateTime>
+#include <QLocale>
 #include <QMetaType>
 #include <QSet>
 #include <QSqlError>
@@ -19,7 +20,7 @@ QVariant optionalDouble(const std::optional<double>& v) {
 qint64 TrackStore::create(double started) {
     QSqlQuery q(m_store.db());
     q.prepare(QStringLiteral("INSERT INTO tracks(name, started, ended, visible) VALUES(?, ?, ?, 1)"));
-    q.addBindValue(QDateTime::fromSecsSinceEpoch(qint64(started)).toString(QStringLiteral("yyyy-MM-dd HH:mm")));
+    q.addBindValue(QLocale::c().toString(QDateTime::fromSecsSinceEpoch(qint64(started)), QStringLiteral("yyyy-MM-dd h:mm AP")));
     q.addBindValue(started);
     q.addBindValue(started);
     if (!q.exec()) {

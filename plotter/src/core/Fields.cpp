@@ -1,5 +1,6 @@
 #include "Fields.h"
 #include <QDateTime>
+#include <QLocale>
 #include <cmath>
 
 namespace {
@@ -82,9 +83,9 @@ QString formatValue(Field f, const VesselState& s, const UnitPrefs& p) {
         // No gnssTime and no sample time yet means nothing to show.
         if (!s.gnssTime && s.t <= 0) return kMissing;
         double secs = s.gnssTime ? *s.gnssTime : s.t;
-        return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(std::floor(secs)))
-            .toLocalTime()
-            .toString(QStringLiteral("HH:mm:ss"));
+        return QLocale::c().toString(
+            QDateTime::fromSecsSinceEpoch(static_cast<qint64>(std::floor(secs))).toLocalTime(),
+            QStringLiteral("h:mm:ss AP"));
     }
     case Field::Rpm:
         return s.rpm ? whole(*s.rpm) : kMissing;

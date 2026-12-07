@@ -67,7 +67,7 @@ TestCase {
         property bool atNow: true
         property bool barOpen: false
         property var day: ({})
-        property string chip: "Call from 06:12, good to 21:30"
+        property string chip: "Call from 6:12 AM, good to 9:30 PM"
         property bool chipAlert: false
         property var chooses: []
         property var stepsBy: []
@@ -82,7 +82,7 @@ TestCase {
         function areaForSheet() { return sheetArea }
         function sheet(id) {
             return { title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
-                     bait: "Strong, fading", depth: "40 to 90 ft east", best: "06:00 to 09:00, peak 07:30",
+                     bait: "Strong, fading", depth: "40 to 90 ft east", best: "6:00 AM to 9:00 AM, peak 7:30 AM",
                      distance: "0.4 nm", strip: ["#2e9c4b", "#aaaaaa", "#2e9c4b", "#c44", "#2e9c4b"], stripIndex: 2 }
         }
         function reset() {
@@ -97,10 +97,10 @@ TestCase {
                 steps.push({ t: t, label: Qt.formatTime(new Date(t), "HH:mm"), count: inCall ? i % 7 : 0, inCall: inCall })
             }
             day = { start: start, end: start + 64 * 15 * 60000, dawn: start + 30 * 60000, dusk: start + 15 * 3600000,
-                    tomorrow: false, nowIndex: 16, steps: steps, lookingAt: "Now \u00B7 09:00" }
+                    tomorrow: false, nowIndex: 16, steps: steps, lookingAt: "Now \u00B7 9:00 AM" }
             chosen = new Date(2026, 5, 1, 9, 0)
             barOpen = false
-            chip = "Call from 06:12, good to 21:30"
+            chip = "Call from 6:12 AM, good to 9:30 PM"
             chipAlert = false
             chooses = []
             stepsBy = []
@@ -1417,16 +1417,16 @@ TestCase {
         const main = fishMain(1024, 600)
         const chip = item(main, "callChip")
         verify(chip.visible, "chip always: a fresh chip shows")
-        compare(chip.text, "Call from 06:12, good to 21:30")
+        compare(chip.text, "Call from 6:12 AM, good to 9:30 PM")
         verify(!chip.alert)
         fixture.draft.setCall("chip", "stale")
         verify(!chip.visible, "only when stale: a fresh chip hides")
-        callStub.chip = "Call from 06:12 is old"
+        callStub.chip = "Call from 6:12 AM is old"
         callStub.chipAlert = true
         verify(chip.visible, "an alert chip shows")
         verify(chip.alert)
         compare(chip.color, Theme.noticeBackground)
-        compare(chip.text, "Call from 06:12 is old")
+        compare(chip.text, "Call from 6:12 AM is old")
         const page = item(main, "chartPage")
         const c = H.box(chip, page), area = H.box(item(main, "cornerArea"), page)
         verify(c.y >= area.y - 0.5 && c.y + c.h <= area.y + area.h, "inside the chart area")
