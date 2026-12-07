@@ -158,11 +158,15 @@ bool SyncStore::markAllUnsent()
 
 int SyncStore::pendingCount()
 {
+    // Points have positive times, so CAST truncates like floor. The same whole-second rule as makeChunks: a point is pending when its second is past both the uploaded
+    // second and the Clear cutoff (the cutoff is in ms; points at or before it are never sent).
+    const qint64 clearedSec = value(QStringLiteral("clearedBefore")).toLongLong() / 1000;
     QSqlQuery q(m_store.db());
     q.prepare(QStringLiteral(
         "SELECT (SELECT count(*) FROM catches WHERE %1) + "
         "(SELECT count(*) FROM track_points p JOIN tracks t ON t.id = p.track_id "
-        " WHERE t.uploaded_to IS NULL OR p.t > t.uploaded_to)").arg(QLatin1String(kPending)));
+        " WHERE CAST(p.t AS INTEGER) > MAX(COALESCE(t.uploaded_to, 0), ?))").arg(QLatin1String(kPending)));
+    q.addBindValue(clearedSec);
     return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 

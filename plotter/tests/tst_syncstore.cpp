@@ -174,6 +174,31 @@ private slots:
         QVERIFY(r.sync->markCatchSynced("a", 100));
         QCOMPARE(r.sync->pendingCount(), 2);
     }
+    void pendingCountIgnoresFractionalUploadedSecond()
+    {
+        Rig r;
+        const qint64 id = r.tracks->create(1000);
+        TrackPoint a, b;
+        a.t = 1000.4;
+        b.t = 1001.4;
+        a.lat = b.lat = 47.0;
+        a.lon = b.lon = -122.0;
+        QVERIFY(r.tracks->append(id, {a, b}));
+        QCOMPARE(r.sync->pendingCount(), 2);
+        QVERIFY(r.sync->setUploadedTo(id, 1001)); // a whole second: the chunk end
+        QCOMPARE(r.sync->pendingCount(), 0);
+    }
+    void pendingCountIgnoresPointsBeforeClear()
+    {
+        Rig r;
+        const qint64 id = r.tracks->create(1000);
+        QVERIFY(r.tracks->append(id, pts(1000, 3))); // 1000 to 1002, never uploaded
+        QCOMPARE(r.sync->pendingCount(), 3);
+        QVERIFY(r.sync->setValue("clearedBefore", "1002000")); // ms
+        QCOMPARE(r.sync->pendingCount(), 0);
+        QVERIFY(r.sync->setValue("clearedBefore", "1001000"));
+        QCOMPARE(r.sync->pendingCount(), 1); // only the point at 1002
+    }
     void pendingCountIncludesEditedPhoneCatch()
     {
         Rig r;
