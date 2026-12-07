@@ -125,14 +125,13 @@ bool SyncStore::markAllUnsent()
     return db.commit();
 }
 
-int SyncStore::pendingCount(const QString& deviceId)
+int SyncStore::pendingCount()
 {
     QSqlQuery q(m_store.db());
     q.prepare(QStringLiteral(
-        "SELECT (SELECT count(*) FROM catches WHERE device_id = ? AND %1) + "
+        "SELECT (SELECT count(*) FROM catches WHERE %1) + "
         "(SELECT count(*) FROM track_points p JOIN tracks t ON t.id = p.track_id "
         " WHERE t.uploaded_to IS NULL OR p.t > t.uploaded_to)").arg(QLatin1String(kPending)));
-    q.addBindValue(deviceId);
     return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 

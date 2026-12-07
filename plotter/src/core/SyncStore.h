@@ -36,8 +36,9 @@ public:
     bool deleteCatchesNotFrom(const QString& deviceId);
     // Account switch: every catch and every track becomes unsent.
     bool markAllUnsent();
-    // Pending catches recorded on deviceId plus boat track points not yet uploaded.
-    int pendingCount(const QString& deviceId);
+    // Every row pendingCatches() returns (any device) plus track points not yet uploaded (the tracks
+    // table holds only the boat's tracks).
+    int pendingCount();
 
     QList<TrackInfo> tracksOldestFirst(); // by started, then id
     std::optional<double> uploadedTo(qint64 trackId);

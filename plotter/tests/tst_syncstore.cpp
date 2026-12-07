@@ -154,16 +154,26 @@ private slots:
     void pendingCountCounts()
     {
         Rig r;
-        QCOMPARE(r.sync->pendingCount(kBoat), 0);
+        QCOMPARE(r.sync->pendingCount(), 0);
         QVERIFY(r.catches->save(mk("a", kBoat, 100)));
-        QCOMPARE(r.sync->pendingCount(kBoat), 1);
+        QCOMPARE(r.sync->pendingCount(), 1);
         const qint64 id = r.tracks->create(1000);
         QVERIFY(r.tracks->append(id, pts(1000, 5)));
-        QCOMPARE(r.sync->pendingCount(kBoat), 6);
+        QCOMPARE(r.sync->pendingCount(), 6);
         QVERIFY(r.sync->setUploadedTo(id, 1002));
-        QCOMPARE(r.sync->pendingCount(kBoat), 3); // catch + points at 1003, 1004
+        QCOMPARE(r.sync->pendingCount(), 3); // catch + points at 1003, 1004
         QVERIFY(r.sync->markCatchSynced("a", 100));
-        QCOMPARE(r.sync->pendingCount(kBoat), 2);
+        QCOMPARE(r.sync->pendingCount(), 2);
+    }
+    void pendingCountIncludesEditedPhoneCatch()
+    {
+        Rig r;
+        QVERIFY(r.sync->applyRemoteCatch(mk("p", kPhone, 50)));
+        QCOMPARE(r.sync->pendingCount(), 0);
+        Catch e = mk("p", kPhone, 90);
+        QVERIFY(r.catches->save(e));
+        QCOMPARE(r.sync->pendingCatches().size(), 1);
+        QCOMPARE(r.sync->pendingCount(), 1);
     }
     void tracksAndPoints()
     {
