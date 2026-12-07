@@ -41,6 +41,8 @@ public:
     int pending() const;
 
     Q_INVOKABLE void syncNow();
+    // What sign out would leave unsent on the account (the prompt before signing out).
+    Q_INVOKABLE int pendingForSignOut();
     // Runs a pass after delayMs. Coalesces: the earliest request wins. During a pass it queues exactly one more.
     void schedule(int delayMs);
 
@@ -87,6 +89,7 @@ private:
     void finishPass();
     void setStatus(const QString& s);
     void failBackoff();
+    void switchAccountIfNeeded(const QString& uid);
 
     // One Firestore call with the account headers; one retry after a 401.
     void call(const QByteArray& method, const QUrl& url, const QByteArray& body, Got got, bool retried = false);

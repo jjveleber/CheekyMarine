@@ -57,12 +57,16 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     connect(&m_next, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     m_periodic.setInterval(kPeriodMs);
     connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::syncNow);
-    connect(&m_account, &AccountSession::signedIn, this, [this] {
+    connect(&m_account, &AccountSession::signedIn, this, [this](const QString& uid) {
+        switchAccountIfNeeded(uid); // before the first pass of this account
         m_periodic.start();
         syncNow();
     });
     connect(&m_account, &AccountSession::signedOut, this, [this] {
+        // Sign out keeps every row; it only stops the engine (spec 6.8).
         m_periodic.stop();
+        m_backoffS = kBackoffFirstS;
+        setStatus(QString());
         m_deviceTouched = false; // the next account gets its own device doc
         m_trackClearedBefore = 0;
         m_trackPointCount = 0;
@@ -74,6 +78,34 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     if (m_account.state() == QStringLiteral("signedIn")) {
         m_periodic.start();
         schedule(0);
+    }
+}
+
+int SyncEngine::pendingForSignOut() { return m_sync.pendingCount(); }
+
+// Spec 6.8. The new uid is stored LAST, so a power cut part way leaves the old uid and the next signIn runs the
+// whole reset again. Every step is safe to repeat: the photo files go first, while the rows that name them still
+// exist, so a repeat still finds them.
+void SyncEngine::switchAccountIfNeeded(const QString& uid)
+{
+    const QString stored = m_sync.value(QStringLiteral("uid"));
+    if (stored == uid)
+        return;
+    if (!stored.isEmpty()) {
+        for (const QString& id : m_sync.catchIdsToReset(m_settings.deviceId()))
+            m_photos.removeCatch(id);
+        m_sync.deleteCatchesNotFrom(m_settings.deviceId());
+        m_sync.clearRemote();
+        m_sync.markAllUnsent();
+        m_sync.setValue(QStringLiteral("lastCatchPull"), QStringLiteral(""));
+        m_sync.setValue(QStringLiteral("lastTrackPull"), QStringLiteral(""));
+        m_sync.setValue(QStringLiteral("clearedBefore"), QStringLiteral(""));
+    }
+    m_sync.setValue(QStringLiteral("uid"), uid);
+    if (!stored.isEmpty()) {
+        m_log.reload();
+        emit phoneTracksChanged();
+        emit photosChanged();
     }
 }
 
@@ -180,6 +212,8 @@ void SyncEngine::stepDone(int index, const StepResult& r)
 void SyncEngine::finishPass()
 {
     m_running = false;
+    if (m_account.state() != QStringLiteral("signedIn"))
+        return; // signed out during the pass: no status, no retry timer
     if (m_ended) {
         emit statusChanged();
     } else if (m_failedOffline && !m_failedOther) {

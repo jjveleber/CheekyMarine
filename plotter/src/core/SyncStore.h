@@ -4,6 +4,7 @@
 #include "core/Tracks.h"
 #include <QList>
 #include <QString>
+#include <QStringList>
 #include <optional>
 
 class Store;
@@ -37,6 +38,8 @@ public:
     bool applyRemoteCatch(const Catch& c);
     // Account switch: deletes outright (no tombstone) every catch whose device_id is not deviceId.
     bool deleteCatchesNotFrom(const QString& deviceId);
+    // Account switch: ids of the catches deleteCatchesNotFrom(deviceId) removes, plus any catch with a photo version.
+    QStringList catchIdsToReset(const QString& deviceId);
     // Account switch: every catch and every track becomes unsent.
     bool markAllUnsent();
     // Every row pendingCatches() returns (any device) plus track points not yet uploaded (the tracks

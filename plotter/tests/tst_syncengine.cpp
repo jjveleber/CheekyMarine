@@ -1616,6 +1616,205 @@ private slots:
         QCOMPARE(r.sync->value("clearedBefore"), QStringLiteral("9000")); // a smaller cutoff changes nothing
         QCOMPARE(r.sync->remotePoints().size(), 1);
     }
+
+    // ---- sign out, account switch, pending count (Task 12) ----
+    // Rows for an account switch: a phone catch with a photo, a boat catch, a phone track point, cursors.
+    void seedOtherAccount(Rig& r, const QString& uid)
+    {
+        r.catches->save(mk("boat1", 100));
+        r.sync->markCatchSynced("boat1", 100);
+        r.catches->save(mk("phone1", 100, "Coho", "phone"));
+        r.sync->markCatchSynced("phone1", 100);
+        Catch ph = mk("phone2", 100, "Coho", "phone");
+        ph.deleted = true;
+        r.catches->save(ph);
+        r.sync->markCatchSynced("phone2", 100);
+        r.sync->addRemotePoints({{"phone-1", 2, 47.0, -122.0}});
+        r.sync->setValue("uid", uid);
+        r.sync->setValue("lastCatchPull", "2026-12-01T00:00:00Z");
+        r.sync->setValue("lastTrackPull", "2026-12-01T00:00:00Z");
+        r.sync->setValue("clearedBefore", "5000");
+        const qint64 t = seedTrack(r, 3, 1'700'000'000);
+        r.sync->setUploadedTo(t, 1'700'000'002.0);
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.write("phone1", "v1", kJpeg));
+        QVERIFY(p.write("phone2", "v2", kJpeg));
+    }
+    void signOutKeepsData()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        signIn(*s, acc); // the pass fails at the first touch: unscripted
+        r.catches->save(mk("c1", 100));
+        r.sync->addRemotePoints({{"phone-1", 2, 47.0, -122.0}});
+        r.sync->setValue("lastCatchPull", "2026-12-01T00:00:00Z");
+        QVERIFY(!e->status().isEmpty());
+        s->signOut();
+        QVERIFY(r.catches->get("c1").has_value());
+        QCOMPARE(r.sync->remotePoints().size(), 1);
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-01T00:00:00Z"));
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
+        QCOMPARE(e->status(), QString());
+        QCOMPARE(e->periodicIntervalMs(), -1);
+        QCOMPARE(e->pendingDelayMs(), -1);
+    }
+    void signOutStopsRetryAndInFlightPass()
+    {
+        Rig r;
+        FakeHttpClient acc;
+        DeferHttp http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(e->running());
+        s->signOut();
+        // The held touch now fails (unscripted): the finished pass must not arm a retry.
+        http.pump();
+        QVERIFY(!e->running());
+        QCOMPARE(e->pendingDelayMs(), -1);
+        QCOMPARE(e->periodicIntervalMs(), -1);
+        QCOMPARE(e->status(), QString());
+    }
+    void signOutCancelsWaitingRetryAndResetsBackoff()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        signIn(*s, acc); // fails: retry at 60 s
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+        e->syncNow(); // fails: next retry at 120 s
+        QCOMPARE(e->pendingDelayMs(), 120'000);
+        s->signOut();
+        QCOMPARE(e->pendingDelayMs(), -1);
+        scriptSignIn(acc);
+        s->signIn();
+        s->pollNow();
+        QCOMPARE(e->pendingDelayMs(), 60'000); // backoff started over
+    }
+    void sameUidKeepsCursors()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        seedOtherAccount(r, "uid-1");
+        signIn(*s, acc);
+        QVERIFY(r.catches->get("phone1").has_value());
+        QCOMPARE(r.sync->remotePoints().size(), 1);
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-01T00:00:00Z"));
+        QCOMPARE(r.sync->value("lastTrackPull"), QStringLiteral("2026-12-01T00:00:00Z"));
+        QCOMPARE(r.sync->value("clearedBefore"), QStringLiteral("5000"));
+        QVERIFY(r.sync->pendingCatches().isEmpty());
+        QCOMPARE(r.sync->uploadedTo(r.tracks->list().first().id).value_or(0), 1'700'000'002.0);
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(p.has("phone1", "v1"));
+    }
+    void firstEverSignInStoresUidAndKeepsData()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        r.catches->save(mk("boat1", 100));
+        r.sync->markCatchSynced("boat1", 100);
+        r.sync->setValue("lastCatchPull", "2026-12-01T00:00:00Z");
+        signIn(*s, acc);
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
+        QVERIFY(r.sync->pendingCatches().isEmpty()); // not made unsent
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-01T00:00:00Z"));
+    }
+    void otherUidResets()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        seedOtherAccount(r, "uid-old");
+        QSignalSpy changed(r.log.get(), &CatchLog::catchesChanged);
+        signIn(*s, acc);
+        QVERIFY(!r.catches->get("phone1").has_value());
+        QVERIFY(!r.catches->get("phone2").has_value()); // deleted outright, tombstones too
+        QVERIFY(r.catches->get("boat1").has_value());
+        QCOMPARE(pendingIds(r), QStringList{"boat1"});
+        QVERIFY(r.sync->remotePoints().isEmpty());
+        QCOMPARE(r.sync->value("lastCatchPull"), QString());
+        QCOMPARE(r.sync->value("lastTrackPull"), QString());
+        QCOMPARE(r.sync->value("clearedBefore"), QString());
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
+        QVERIFY(!r.sync->uploadedTo(r.tracks->list().first().id).has_value());
+        PhotoFiles p(r.tmp.path() + "/photos");
+        QVERIFY(!p.has("phone1", "v1"));
+        QVERIFY(!p.has("phone2", "v2"));
+        QVERIFY(!QDir(r.tmp.path() + "/photos/phone1").exists());
+        QVERIFY(changed.count() >= 1); // CatchLog::reload()
+        QVERIFY(r.log->live().size() == 1);
+    }
+    void resetFinishesBeforeTheFirstRequest()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        seedOtherAccount(r, "uid-old");
+        // The first call of the new account's pass: the account switch must already be done.
+        int phoneRows = -1;
+        QString uidAtFirstSend;
+        struct Probe : HttpClient {
+            FakeHttpClient& in;
+            std::function<void()> on;
+            explicit Probe(FakeHttpClient& i) : in(i) {}
+            void send(const HttpRequest& q, std::function<void(HttpGetter::Reply)> d) override
+            {
+                if (on) on();
+                in.send(q, std::move(d));
+            }
+        } probe(http);
+        auto e2 = makeEngine(r, *s, probe);
+        probe.on = [&] {
+            if (phoneRows < 0) {
+                phoneRows = r.catches->get("phone1").has_value() ? 1 : 0;
+                uidAtFirstSend = r.sync->value("uid");
+            }
+        };
+        signIn(*s, acc);
+        QCOMPARE(phoneRows, 0);
+        QCOMPARE(uidAtFirstSend, QStringLiteral("uid-1"));
+    }
+    void interruptedResetIsRedone()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        // What a power cut leaves after some steps: the old uid is still stored, so the reset is not done.
+        seedOtherAccount(r, "uid-old");
+        r.sync->deleteCatchesNotFrom(kBoat);
+        r.catches->save(mk("phone3", 100, "Coho", "phone")); // a row the first run had not reached yet
+        r.sync->clearRemote();
+        r.sync->setValue("lastCatchPull", "");
+        signIn(*s, acc);
+        QVERIFY(!r.catches->get("phone3").has_value());
+        QCOMPARE(pendingIds(r), QStringList{"boat1"});
+        QCOMPARE(r.sync->value("clearedBefore"), QString());
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("uid-1"));
+    }
+    void pendingForSignOutCounts()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        QCOMPARE(e->pendingForSignOut(), 0);
+        r.catches->save(mk("c1", 100)); // unsent
+        r.catches->save(mk("c2", 100));
+        r.sync->markCatchSynced("c2", 100); // sent
+        seedTrack(r, 3, 1'700'000'000);     // 3 points never uploaded
+        QCOMPARE(e->pendingForSignOut(), 4);
+        QCOMPARE(e->pendingForSignOut(), r.sync->pendingCount());
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSyncEngine)

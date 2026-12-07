@@ -119,6 +119,18 @@ bool SyncStore::deleteCatchesNotFrom(const QString& deviceId)
     return run(QStringLiteral("DELETE FROM catches WHERE device_id <> ?"), {deviceId});
 }
 
+QStringList SyncStore::catchIdsToReset(const QString& deviceId)
+{
+    QStringList ids;
+    QSqlQuery q(m_store.db());
+    q.prepare(QStringLiteral("SELECT id FROM catches WHERE device_id <> ? OR photo_version IS NOT NULL"));
+    q.addBindValue(deviceId);
+    if (q.exec())
+        while (q.next())
+            ids << q.value(0).toString();
+    return ids;
+}
+
 bool SyncStore::markAllUnsent()
 {
     QSqlDatabase db = m_store.db();
