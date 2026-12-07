@@ -34,11 +34,11 @@ struct ViewCells {
 struct ViewCall {
     bool on = false;
     QString areas = "show", fill = "medium", night = "dim", bar = "bottom", barMode = "tap", barCounts = "on",
-            chip = "always";
+            chip = "always", catches = "show";
     QJsonObject extra = {}; // unknown keys of the call object, kept through a round trip
     bool operator==(const ViewCall&) const = default;
 };
-// Sets one known key (on, areas, fill, night, bar, barMode, barCounts, chip) to an allowed value.
+// Sets one known key (on, areas, fill, night, bar, barMode, barCounts, chip, catches) to an allowed value.
 // Unknown key or value: returns false and changes nothing.
 bool setViewCallValue(ViewCall&, const QString& key, const QJsonValue& value);
 

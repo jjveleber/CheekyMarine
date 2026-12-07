@@ -178,6 +178,7 @@ Item {
                     model: [
                         ["on", "", [["true", "On"], ["false", "Off"]]],
                         ["areas", "Areas", [["show", "Show"], ["hide", "Hide"]]],
+                        ["catches", "Catches", [["show", "Show"], ["hide", "Hide"]]],
                         ["fill", "Area fill", [["light", "Light"], ["medium", "Medium"], ["strong", "Strong"]]],
                         ["night", "Night colors", [["dim", "Real colors dimmed"], ["red", "Red strength"], ["hide", "Hide"]]],
                         ["bar", "Bar position", [["bottom", "Bottom"], ["top", "Top"]]],

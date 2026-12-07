@@ -11,7 +11,7 @@ const QString kDefaultLayout = QStringLiteral("2x2:0,0,1,2;1,0,1,2");
 
 // "favourite" is the legacy key, read until the 1.2.0 migration has run.
 const QStringList kKnownKeys{"id", "name", "short", "icon", "chart", "favorite", "favourite", "slots", "cells", "call", "created", "modified"};
-const QStringList kKnownCallKeys{"on", "areas", "fill", "night", "bar", "barMode", "barCounts", "chip"};
+const QStringList kKnownCallKeys{"on", "areas", "fill", "night", "bar", "barMode", "barCounts", "chip", "catches"};
 const QStringList kKnownSlotKeys{"id", "on", "field", "sizeMm", "size"};
 
 QList<ViewSlot> toViewSlots(const QList<SlotConfig>& configs) {
@@ -97,6 +97,7 @@ bool setViewCallValue(ViewCall& c, const QString& key, const QJsonValue& value) 
         {"barMode", &ViewCall::barMode, {"tap", "always"}},
         {"barCounts", &ViewCall::barCounts, {"on", "off"}},
         {"chip", &ViewCall::chip, {"always", "stale"}},
+        {"catches", &ViewCall::catches, {"show", "hide"}},
     };
     for (const Entry& e : kEntries) {
         if (key != QLatin1String(e.key)) continue;
@@ -146,6 +147,7 @@ QJsonObject viewToJson(const View& v) {
     co["barMode"] = v.call.barMode;
     co["barCounts"] = v.call.barCounts;
     co["chip"] = v.call.chip;
+    co["catches"] = v.call.catches;
     o["call"] = co;
     o["created"] = double(v.created);
     o["modified"] = double(v.modified);
