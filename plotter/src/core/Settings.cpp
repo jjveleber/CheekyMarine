@@ -63,6 +63,11 @@ const std::map<QString, Def>& defs() {
         {"orientation", {"head", oneOf({"north", "head", "course"})}},
         {"paletteMode", {"auto", oneOf({"auto", "day", "dusk", "night"})}},
         {"lastPalette", {"day", oneOf({"day", "dusk", "night"})}},
+        {"lastPosition", {QJsonArray{47.98, -122.22}, [](const QJsonValue& v) {
+                              const QJsonArray a = v.toArray();
+                              return v.isArray() && a.size() == 2 && a[0].isDouble() && a[1].isDouble()
+                                     && std::abs(a[0].toDouble()) <= 90 && std::abs(a[1].toDouble()) <= 180;
+                          }}},
         {"lastViewId", {"", [](const QJsonValue& v) { return v.isString(); }}},
         {"tabBarHideS", {8, [](const QJsonValue& v) {
                              return v.isDouble() && QList<double>{0, 5, 8, 15, 30}.contains(v.toDouble());
