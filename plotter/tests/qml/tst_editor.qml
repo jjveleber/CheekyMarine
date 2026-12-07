@@ -879,8 +879,45 @@ TestCase {
         verify(keys.length >= 40, "keys: " + keys.length)
         H.checkBigButtons(testCase, Units, kb)
         for (const k of keys) verify(inside(H.box(k, kb), room), k.objectName + " inside width - rightInset")
-        for (const n of ["key-1", "key-0", "key-Q", "key-P", "key-A", "key-L", "key-Z", "key-M", "key-shift", "key-backspace", "key-space", "key-cancel", "key-done"])
+        for (const n of ["key-1", "key-0", "key-Q", "key-P", "key-A", "key-L", "key-Z", "key-M", "key-shift", "key-backspace", "key-space", "key-cancel", "key-done", "key-symbols"])
             find(kb, n)
+    }
+
+    // The ?123 page (#160): symbols for URLs and names, digits still on top, ABC back to letters.
+    function test_keyboardSymbolsPage_data() { return H.sizes() }
+    function test_keyboardSymbolsPage(data) {
+        Units.windowWidth = data.w
+        Units.windowHeight = data.h
+        Units.diagonalIn = data.diagIn
+        const kb = makeKeyboard(data.w, data.h)
+        kb.open("Base URL", "x", 20)
+        waitForRendering(kb)
+        compare(kb.symbols, false, "opens on the letters")
+        const toggle = find(kb, "key-symbols")
+        compare(toggle.text, "?123")
+        tap(kb, "key-symbols")
+        compare(kb.symbols, true)
+        compare(toggle.text, "ABC")
+        waitForRendering(kb)
+        verify(!find(kb, "key-shift").visible, "no Shift on the symbols page")
+        for (const ch of [":", "/", ".", "-", "_", "@", "?", "0", "9"]) tap(kb, "key-" + ch)
+        compare(kb.text, "x:/.-_@?09")
+        compare(kb.symbols, true, "stays on symbols after a symbol")
+
+        const room = { x: 0, y: 0, w: kb.width - kb.rightInset, h: kb.height }
+        const keys = H.findAll(kb, it => it.isBigButton === true && it.visible)
+        verify(keys.length >= 40, "keys: " + keys.length)
+        H.checkBigButtons(testCase, Units, kb)
+        for (const k of keys) verify(inside(H.box(k, kb), room), k.objectName + " inside width - rightInset")
+
+        tap(kb, "key-symbols")
+        compare(kb.symbols, false)
+        waitForRendering(kb)
+        tap(kb, "key-A")
+        compare(kb.text, "x:/.-_@?09a")
+        kb.symbols = true
+        kb.open("Name", "", 6)
+        compare(kb.symbols, false, "open() starts on the letters")
     }
 
     // Scrolls every Flickable above `it` so it is on screen, then clicks it.
