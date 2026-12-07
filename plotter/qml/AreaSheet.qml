@@ -37,7 +37,9 @@ Rectangle {
     readonly property real gap: Units.mm(1.5)
     readonly property real footerHeight: Units.mm(12)
     // The y of the first row of each page in the body: the rows that fit the body's height (a row
-    // taller than that gets a page of its own).
+    // taller than that gets a page of its own, its text cut to the body's height with "...").
+    // Laid out again after every pass of the rows' Column, so a refresh that moves rows without
+    // changing the total height still moves the pages.
     property var pageStarts: [0]
     function paginate() {
         const rows = []
@@ -128,7 +130,7 @@ Rectangle {
                 width: body.width
                 y: -sheet.pageStarts[parent.shown]
                 spacing: sheet.gap
-                onHeightChanged: sheet.paginate()
+                onPositioningComplete: sheet.paginate()
                 Row {
                     spacing: Units.mm(2)
                     Rectangle {
@@ -154,16 +156,22 @@ Rectangle {
                     width: column.width
                     visible: sheet.info.bottom !== undefined && sheet.info.bottom !== ""
                     Label {
+                        id: bottomLabel
                         width: column.width
                         text: "Bottom speed"
                         color: Theme.text
                         font.pixelSize: Units.mm(3.5)
                     }
                     Label {
+                        id: bottomValue
                         objectName: "areaBottom"
                         width: column.width
                         text: sheet.info.bottom !== undefined ? sheet.info.bottom : ""
                         wrapMode: Text.WordWrap
+                        // No taller than the body with the label above it; past that it ends in "...".
+                        maximumLineCount: Math.max(1, Math.floor((body.height - bottomLabel.height) / Math.ceil(bottomMetrics.lineSpacing)))
+                        elide: Text.ElideRight
+                        FontMetrics { id: bottomMetrics; font: bottomValue.font }
                         color: Theme.text
                         font.pixelSize: Units.mm(7)
                         font.bold: true
@@ -173,12 +181,17 @@ Rectangle {
                     model: [["areaBait", "Bait", "bait"], ["areaDepth", "Depth", "depth"],
                             ["areaBest", "Best today", "best"], ["areaDistance", "Distance", "distance"]]
                     Label {
+                        id: rowLabel
                         required property var modelData
                         objectName: modelData[0]
                         width: column.width
                         visible: sheet.info[modelData[2]] !== undefined && sheet.info[modelData[2]] !== ""
                         text: modelData[1] + ": " + (sheet.info[modelData[2]] !== undefined ? sheet.info[modelData[2]] : "")
                         wrapMode: Text.WordWrap
+                        // No taller than the body; past that it ends in "...".
+                        maximumLineCount: Math.max(1, Math.floor(body.height / Math.ceil(rowMetrics.lineSpacing)))
+                        elide: Text.ElideRight
+                        FontMetrics { id: rowMetrics; font: rowLabel.font }
                         color: Theme.text
                         font.pixelSize: Units.mm(4)
                     }

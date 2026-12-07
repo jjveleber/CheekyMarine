@@ -1583,7 +1583,8 @@ TestCase {
         verify(b.x + b.w <= main.width - item(main, "tabBar").width + 0.5 || item(main, "tabBar").x >= main.width - 0.5, "left of the tab bar")
         verify(b.y >= m.y - 0.5)
         verify(b.y + b.h <= n.y + 0.5 || item(main, "noticeBar").height === 0, "above the notice")
-        verify(item(main, "areaStrip").y + item(main, "areaStrip").height <= sheet.height, "content inside the sheet")
+        const strip = H.box(item(main, "areaStrip"), sheet)
+        verify(strip.y + strip.h <= sheet.height, "content inside the sheet")
     }
 
     function test_hiddenAreasNoTap() {
@@ -1658,6 +1659,22 @@ TestCase {
             const t = H.box(item(main, n), sheet)
             verify(t.y >= 0 && t.y + t.h <= v.y + 0.5, n + " above the body")
         }
+        const pages = walkPages(main, sheet)
+        if (data.w === 1024) verify(pages > 1, "the case: more than one page at 1024x600")
+        const f = H.box(item(main, "areaNext"), sheet)
+        verify(f.y + f.h <= sheet.height + 0.5, "the footer inside the sheet")
+        // A new area starts on its first page.
+        callStub.areaHit = "a2"
+        item(main, "chartPage").closeArea()
+        tapMap(main)
+        compare(item(main, "areaPageLabel").text, "1 of " + pages)
+    }
+    // Steps the open sheet through its pages from the first: each row whole on a page, none shown
+    // cut at a page's foot. Returns the page count.
+    function walkPages(main, sheet) {
+        while (item(main, "areaPrev").enabled && item(main, "areaPrev").visible) mouseClick(item(main, "areaPrev"))
+        waitForRendering(sheet)
+        const v = H.box(item(main, "areaBody"), sheet)
         const names = ["areaSwatch", "areaBottom", "areaBait", "areaDepth", "areaBest", "areaDistance", "areaStrip"]
         const seen = {}
         let pages = 0
@@ -1677,14 +1694,48 @@ TestCase {
             waitForRendering(sheet)
         }
         compare(Object.keys(seen).sort(), names.slice().sort(), "every row whole on a page")
-        if (data.w === 1024) verify(pages > 1, "the case: more than one page at 1024x600")
-        const f = H.box(item(main, "areaNext"), sheet)
-        verify(f.y + f.h <= sheet.height + 0.5, "the footer inside the sheet")
-        // A new area starts on its first page.
-        callStub.areaHit = "a2"
-        item(main, "chartPage").closeArea()
+        return pages
+    }
+
+    // Issue #155: the pages follow a refresh that moves the rows but keeps the total height (a long
+    // Bait and a short Depth trade places).
+    function test_sheetPagesFollowRefresh() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const longText = "pushing up now, then fading off the flank by the old ferry dock as the ebb builds"
+        callStub.sheetPatch = { bait: longText, depth: "40 ft" }
+        callStub.areaHit = "a1"
         tapMap(main)
-        compare(item(main, "areaPageLabel").text, "1 of " + pages)
+        const sheet = item(main, "areaSheet")
+        waitForRendering(sheet)
+        const height = item(main, "areaPage").children[0].height
+        const starts = sheet.pageStarts.join()
+        walkPages(main, sheet)
+        callStub.sheetPatch = { bait: "Strong", depth: longText }
+        callStub.timeChanged()
+        waitForRendering(sheet)
+        fuzzyCompare(item(main, "areaPage").children[0].height, height, 0.5, "the case: the same total height")
+        verify(sheet.pageStarts.join() !== starts, "the pages moved with the rows")
+        walkPages(main, sheet)
+    }
+
+    // Issue #155: a row taller than the body (its own page) ends in "..." at the body's foot rather
+    // than being cut there.
+    function test_sheetTallRowElides() {
+        const main = fishMain(1024, 600)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        callStub.sheetPatch = { distance: "far off the flank by the old ferry dock as the ebb builds ".repeat(12) }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        waitForRendering(sheet)
+        const row = item(main, "areaDistance"), body = item(main, "areaBody")
+        verify(row.height <= body.height + 0.5, "the row fits the body: " + row.height + " vs " + body.height)
+        verify(row.truncated, "the row ends in an ellipsis")
     }
 
     // Issue #155: a tap or a hold on the sheet body, here over a covered Area slot, reaches no map
@@ -1712,6 +1763,8 @@ TestCase {
         const s = H.box(slot, page), b = H.box(sheet, page)
         const points = [sheet.mapFromItem(page, Math.max(s.x, b.x) + Units.mm(2), s.y + s.h / 2),
                         Qt.point(Units.mm(4), sheet.height / 2)]
+        const onSlot = sheet.mapToItem(slot, points[0].x, points[0].y)
+        verify(onSlot.x >= 0 && onSlot.x < slot.width && onSlot.y >= 0 && onSlot.y < slot.height, "the first point is on slot-BR")
         const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible)
         for (const p of points) {
             for (const bt of buttons) {
@@ -1724,6 +1777,9 @@ TestCase {
             mousePress(sheet, p.x, p.y)
             wait(1000)
             mouseRelease(sheet, p.x, p.y)
+            touchEvent(main).press(0, sheet, p.x, p.y).commit()
+            wait(1000)
+            touchEvent(main).release(0, sheet, p.x, p.y).commit()
         }
         compare(plain.count, 0, "no plain tap")
         compare(held.count, 0, "no slot hold")
@@ -1732,6 +1788,14 @@ TestCase {
         verify(sheet.visible)
         compare(sheet.areaId, "a1", "no other area opened")
         compare(chartStub.callSelected, ["a1"])
+        // The control: the same touch tap on water outside the sheet reaches the map.
+        callStub.areaHit = ""
+        chartStub.target = undefined
+        const w = areaPoint(main), map = item(main, "mapArea")
+        touchEvent(main).press(0, map, w.x, w.y).commit()
+        touchEvent(main).release(0, map, w.x, w.y).commit()
+        compare(plain.count, 1, "a touch tap on water is a plain tap")
+        verify(!sheet.visible, "and closes the sheet")
     }
 
     // Issue #155: Areas: Hide closes an open sheet, as the areas leave the chart.
@@ -1744,6 +1808,14 @@ TestCase {
         fixture.draft.setCall("areas", "hide")
         verify(!sheet.visible)
         compare(chartStub.callSelected, ["a1", ""])
+        // Areas at night: Hide, and night falls.
+        fixture.draft.setCall("areas", "show")
+        fixture.draft.setCall("night", "hide")
+        tapMap(main)
+        verify(sheet.visible)
+        Theme.palette = "night"
+        verify(!sheet.visible, "night hides the areas and closes the sheet")
+        compare(chartStub.callSelected, ["a1", "", "a1", ""])
     }
 
     // Issue #155: the open sheet reads the call again on changed (a new call) and timeChanged (the
