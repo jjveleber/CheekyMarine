@@ -2074,6 +2074,22 @@ TestCase {
         verify(!H.overlaps(rec, bl, page), "wide BL: clear " + JSON.stringify(r()) + " vs " + JSON.stringify(H.box(bl, page)))
         fuzzyCompare(r().y + r().h, H.box(bl, page).y - margin, 0.5, "wide BL: just above it")
         clockClear("wide BL")
+        // The scrub row and the AIS free area follow the lifted Recenter.
+        const bar = item(main, "dayBar")
+        bar.hideAfterMs = 60000
+        bar.scrubHideAfterMs = 60000
+        mouseClick(clock)
+        verify(bar.visible)
+        verify(!H.overlaps(rec, bl, page), "bar open: still clear of BL")
+        const track = item(main, "dayBarTrack")
+        mouseClick(track, track.width / 2, track.height / 2)
+        const now = item(main, "scrubNow")
+        verify(now.visible)
+        const row = now.parent // the scrub row: its buttons may be shorter than the row
+        fuzzyCompare(H.box(row, page).y + row.height, r().y - margin, 0.5, "the scrub row just above the lifted Recenter")
+        verify(page.aisFreeRect.y + page.aisFreeRect.height <= r().y - margin + 0.5, "the AIS free area above it")
+        mouseClick(item(main, "dayBarHide"))
+        verify(!bar.visible)
 
         fixture.draft.setSlot("BL", false, "area", 8)
         const br = wide("BR")
@@ -2092,6 +2108,7 @@ TestCase {
         waitForRendering(page)
         const t = r(), a = area()
         verify(t.y >= a.y - 0.5 && t.y + t.h <= a.y + a.h + 0.5, "tall: inside the corner area " + JSON.stringify(t))
+        verify(item(main, "callChip").visible, "the chip shows, so its floor counts")
         for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
             verify(!H.overlaps(rec, item(main, n), page), "tall: clear of " + n)
         clockClear("tall")
