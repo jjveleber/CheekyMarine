@@ -367,6 +367,21 @@ private slots:
         QCOMPARE(s.catchSpecies(), QStringLiteral("Coho"));
         QCOMPARE(s.deviceId(), uuid);
     }
+    void accountDefaults() {
+        QTemporaryDir t;
+        auto st = Store::open(t.path());
+        Settings s(**st);
+        QCOMPARE(s.accountProject(), QStringLiteral("wa-creel"));
+        QVERIFY(s.phoneTracksVisible());
+        s.setAccountProject("wa-creel-staging");
+        s.setPhoneTracksVisible(false);
+        Settings reread(**st);
+        QCOMPARE(reread.accountProject(), QStringLiteral("wa-creel-staging"));
+        QVERIFY(!reread.phoneTracksVisible());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("accountProject"));
+        s.setAccountProject("other");
+        QCOMPARE(s.accountProject(), QStringLiteral("wa-creel-staging"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSettings)
