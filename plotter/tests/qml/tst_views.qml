@@ -2031,6 +2031,72 @@ TestCase {
                    + " vs " + JSON.stringify(H.box(item(main, n), page)))
     }
 
+    // Issue #154: Recenter rises above a bottom corner slot that reaches under it (floored below the
+    // top corners and the chips); with no slot or a short one it stays at the corner area's bottom.
+    // The clock button stays left of it and clear.
+    function test_recenterLift_data() { return H.sizes().slice(0, 2) }
+    function test_recenterLift(data) {
+        const main = fishMain(data.w, data.h)
+        const page = item(main, "chartPage")
+        const margin = Units.mm(1.5)
+        chartStub.follow = false
+        waitForRendering(page)
+        const rec = item(main, "recenterButton"), clock = item(main, "callClockButton")
+        const area = () => H.box(item(main, "cornerArea"), page)
+        const r = () => H.box(rec, page)
+        const unchanged = tag => {
+            fuzzyCompare(r().y + r().h, area().y + area().h, 0.5, tag + ": Recenter at the corner area's bottom")
+        }
+        const clockClear = tag => {
+            verify(clock.visible, tag + ": clock")
+            const c = H.box(clock, page)
+            verify(c.x + c.w <= r().x - margin + 0.5, tag + ": clock left of Recenter")
+            verify(!H.overlaps(clock, rec, page), tag + ": clock clear of Recenter")
+        }
+        unchanged("no slot")
+        clockClear("no slot")
+
+        fixture.draft.setSlot("BL", true, "sog", 8)
+        waitForRendering(page)
+        verify(!H.overlaps(rec, item(main, "slot-BL"), page))
+        unchanged("short BL")
+
+        const wide = id => {
+            fixture.draft.setSlot(id, true, "area", 8)
+            const s = item(main, "slot-" + id)
+            s.formatted = "Open water"
+            s.unit = "Nearest: southeast flank (2), 10.3 nm"
+            waitForRendering(page)
+            return s
+        }
+        const bl = wide("BL")
+        verify(H.box(bl, page).x + bl.width > r().x, "the case: BL reaches under Recenter")
+        verify(!H.overlaps(rec, bl, page), "wide BL: clear " + JSON.stringify(r()) + " vs " + JSON.stringify(H.box(bl, page)))
+        fuzzyCompare(r().y + r().h, H.box(bl, page).y - margin, 0.5, "wide BL: just above it")
+        clockClear("wide BL")
+
+        fixture.draft.setSlot("BL", false, "area", 8)
+        const br = wide("BR")
+        verify(H.box(br, page).x < r().x + r().w, "the case: BR reaches under Recenter")
+        verify(!H.overlaps(rec, br, page), "wide BR: clear " + JSON.stringify(r()) + " vs " + JSON.stringify(H.box(br, page)))
+        fuzzyCompare(r().y + r().h, H.box(br, page).y - margin, 0.5, "wide BR: just above it")
+        clockClear("wide BR")
+
+        // Too tall to clear: floored inside the corner area, below the top corner, the chip and clear
+        // of the zoom buttons.
+        fixture.draft.setSlot("BR", false, "area", 8)
+        const tall = wide("BL")
+        fixture.draft.setSlot("TL", true, "depth", 25)
+        waitForRendering(page)
+        tall.height = area().h * 0.95
+        waitForRendering(page)
+        const t = r(), a = area()
+        verify(t.y >= a.y - 0.5 && t.y + t.h <= a.y + a.h + 0.5, "tall: inside the corner area " + JSON.stringify(t))
+        for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
+            verify(!H.overlaps(rec, item(main, n), page), "tall: clear of " + n)
+        clockClear("tall")
+    }
+
     // Issue #154: "Tomorrow" sits in the label row, clear of the shading, the bars and the other labels.
     function test_tomorrowLabelClear_data() { return H.sizes().slice(0, 2) }
     function test_tomorrowLabelClear(data) {

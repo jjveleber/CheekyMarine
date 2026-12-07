@@ -93,6 +93,17 @@ Item {
     property real trLeft: cornerArea.x + cornerArea.width
     property real brLeft: cornerArea.x + cornerArea.width
 
+    // The y of a button `w` wide and `h` tall at `x` that sits at the corner area's bottom: lifted to
+    // just above a bottom corner slot that reaches under it, but never above the corner area, the top
+    // corners or the chips (a slot too tall to clear is covered instead).
+    function liftedY(x, w, h) {
+        const bottom = cornerArea.y + cornerArea.height
+        const floor = Math.max(cornerArea.y, tlBottom + margin, trBottom + margin,
+                               chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + margin : 0)
+        return Math.max(floor, Math.min(bottom, x < blRight + margin ? blTop - margin : bottom,
+                                        x + w > brLeft - margin ? brTop - margin : bottom) - h)
+    }
+
     // The rectangle between the on corner slots (the bars, notice and strip are already outside
     // the corner area), below the top-center chips and above Recenter when they show: where the AIS
     // sheet lives, so it never covers a slot or those controls.
@@ -391,20 +402,15 @@ Item {
         restoreMode: Binding.RestoreNone
     }
     // Tap mode: opens the bar. Round, on the chart side of the bar's edge, clear of Recenter and the
-    // chips; above a bottom corner slot that reaches under it, but never above the top corners or the
-    // chips (a slot too tall to clear is covered instead).
+    // chips; at the corner area's bottom it is lifted like Recenter (liftedY).
     BigButton {
         id: callClockButton
         objectName: "callClockButton"
         visible: page.callOn && !page.callBarAlways && !page.call.barOpen && !page.editing && page.selectedSlot === ""
         x: !page.callBarTop && recenterButton.visible ? recenterButton.x - page.margin - width
                                                       : shownCornerArea.x + (shownCornerArea.width - width) / 2
-        readonly property real areaBottom: cornerArea.y + cornerArea.height
-        readonly property real topFloor: Math.max(cornerArea.y, page.tlBottom + page.margin, page.trBottom + page.margin,
-                                                  chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : 0)
         y: page.callBarTop ? (chipsColumn.height > 0 ? chipsColumn.y + chipsColumn.height + page.margin : cornerArea.y)
-                           : Math.max(topFloor, Math.min(areaBottom, x < page.blRight + page.margin ? page.blTop - page.margin : areaBottom,
-                                                         x + width > page.brLeft - page.margin ? page.brTop - page.margin : areaBottom) - height)
+                           : page.liftedY(x, width, height)
         contentItem: Item {
             Icon { anchors.centerIn: parent; width: Units.mm(7); height: width; name: "clock" }
         }
@@ -420,7 +426,9 @@ Item {
     BigButton {
         id: recenterButton
         objectName: "recenterButton"
-        anchors { horizontalCenter: shownCornerArea.horizontalCenter; bottom: cornerArea.bottom }
+        // At the corner area's bottom, above a bottom corner slot that reaches under it.
+        anchors.horizontalCenter: shownCornerArea.horizontalCenter
+        y: page.liftedY(x, width, height)
         visible: !page.chart.follow && !page.editing && page.selectedSlot === ""
         width: Math.max(implicitWidth, Units.mm(30))
         text: "Recenter"
