@@ -19,7 +19,9 @@ import QtQuick.Controls.Basic
 // With a fishing call (`call`, and the view's call on) the day bar sits at the screen edge, then the
 // notice, then the slot bar, each shrinking the chart in that order (spec 6.5); in "tap" mode a
 // round clock button on the chart side of that edge opens it. The call's age chip is with the
-// top-center chips. A tap on an area (areas shown) or on a live slot showing the Area field opens
+// top-center chips: with Call chip Always it shows after a touch on the chart and hides after the
+// day bar's idle time with no touch; an alert chip (old, missing or no call for this time) always
+// shows. A tap on an area (areas shown) or on a live slot showing the Area field opens
 // the area sheet on the right; a tap on the chart outside it, or its X, closes it.
 Item {
     id: page
@@ -76,6 +78,24 @@ Item {
     // The editor or a hold's slot sheet closes a tap-mode bar, so its track takes no touches there.
     readonly property bool editorOpen: editing || selectedSlot !== ""
     onEditorOpenChanged: if (editorOpen && call && !callBarAlways) call.barOpen = false
+
+    // The call chip is up after a touch (issue #161): a press on the chart (a tap, pan or pinch, on
+    // the map or a live slot) shows it and restarts its idle time, the day bar's auto-hide time.
+    // A press a button takes does not reach this handler.
+    property bool chipAwake: false
+    function wakeChip() {
+        chipAwake = true
+        chipTimer.restart()
+    }
+    Timer {
+        id: chipTimer
+        interval: dayBar.hideAfterMs
+        onTriggered: page.chipAwake = false
+    }
+    // Passive: it sees the presses the map's handlers take, and takes none.
+    PointHandler {
+        onActiveChanged: if (active) page.wakeChip()
+    }
 
     // Sizes of the bars that take room from the chart (set by the bar slots themselves).
     property real topInset: 0
@@ -508,7 +528,8 @@ Item {
         CallChip {
             objectName: "callChip"
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: page.callOn && !page.editing && (page.draft.call.chip === "always" || page.call.chipAlert)
+            visible: page.callOn && !page.editing
+                     && (page.call.chipAlert || (page.draft.call.chip === "always" && page.chipAwake))
             text: page.callOn ? page.call.chip : ""
             alert: page.callOn && page.call.chipAlert
         }

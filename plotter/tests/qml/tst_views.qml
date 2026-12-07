@@ -1486,7 +1486,10 @@ TestCase {
     function test_chipShown() {
         const main = fishMain(1024, 600)
         const chip = item(main, "callChip")
-        verify(chip.visible, "chip always: a fresh chip shows")
+        item(main, "dayBar").hideAfterMs = 60000
+        const map = item(main, "mapArea")
+        mouseClick(map, map.width / 2, map.height / 2)
+        verify(chip.visible, "chip always: a fresh chip shows after a touch")
         compare(chip.text, "Call from 6:12 AM, good to 9:30 PM")
         verify(!chip.alert)
         fixture.draft.setCall("chip", "stale")
@@ -1500,6 +1503,37 @@ TestCase {
         const page = item(main, "chartPage")
         const c = H.box(chip, page), area = H.box(item(main, "cornerArea"), page)
         verify(c.y >= area.y - 0.5 && c.y + c.h <= area.y + area.h, "inside the chart area")
+    }
+
+    // Issue #161: with Call chip Always, a fresh chip shows only after a touch on the screen and hides
+    // again after the day bar's idle time with no touch; an old call's chip shows with no touch.
+    function test_chipAfterTouch() {
+        const main = fishMain(1024, 600)
+        const chip = item(main, "callChip")
+        const bar = item(main, "dayBar")
+        compare(fixture.draft.call.chip, "always")
+        verify(!chip.visible, "hidden until a touch")
+        bar.hideAfterMs = 60000
+        const map = item(main, "mapArea")
+        mouseClick(map, map.width / 2, map.height / 2)
+        verify(chip.visible, "a tap on the chart shows it")
+        bar.hideAfterMs = 100
+        tryVerify(() => !chip.visible, 2000, "hidden after the bar's idle time")
+        bar.hideAfterMs = 300
+        mouseDrag(map, map.width / 2, map.height / 2, Units.mm(10), 0)
+        verify(chip.visible, "a pan shows it too")
+        wait(150)
+        mouseDrag(map, map.width / 2, map.height / 2, Units.mm(10), 0)
+        wait(200)
+        verify(chip.visible, "a touch starts the idle time again")
+        tryVerify(() => !chip.visible, 2000)
+
+        callStub.chip = "Call from 6:12 AM is old"
+        callStub.chipAlert = true
+        verify(chip.visible, "an old call shows with no touch")
+        bar.hideAfterMs = 50
+        wait(200)
+        verify(chip.visible, "and stays")
     }
 
     function test_callOffNothing() {
@@ -2170,6 +2204,7 @@ TestCase {
         waitForRendering(page)
         const t = r(), a = area()
         verify(t.y >= a.y - 0.5 && t.y + t.h <= a.y + a.h + 0.5, "tall: inside the corner area " + JSON.stringify(t))
+        page.wakeChip() // as a touch does
         verify(item(main, "callChip").visible, "the chip shows, so its floor counts")
         for (const n of ["slot-TL", "callChip", "zoomInButton", "zoomOutButton"])
             verify(!H.overlaps(rec, item(main, n), page), "tall: clear of " + n)
@@ -2207,6 +2242,7 @@ TestCase {
         const main = fishMain(data.w, data.h)
         const page = item(main, "chartPage")
         const chip = item(main, "callChip")
+        page.wakeChip() // as a touch does
         verify(chip.visible)
         waitForRendering(page)
         const c = H.box(chip, page), a = H.box(item(main, "cornerArea"), page)
