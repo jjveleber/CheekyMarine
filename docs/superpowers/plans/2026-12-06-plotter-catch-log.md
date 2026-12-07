@@ -18,7 +18,7 @@ Notes (not corrections, decisions this plan makes where the spec meets existing 
 
 - Spec 6.5 (pins in real colors dimmed at night) conflicts with `tst_palette.cpp` `nightIconsAreAmber`, which requires every `chartIcons()` image to be amber at night. Fix: the pin image is the same in every palette, dimmed at night by the layer's `icon-opacity` 0.45 (the call areas' dim factor), and that test skips `cm-catch` (Task 5).
 - Spec 6.3 wants `modelTime` as the call file wrote it, but `CallState.times` keeps parsed `QDateTime`s, not the text. `QDateTime::toString(Qt::ISODate)` gives back wa-creel's Pacific strings exactly (`2026-10-25T16:00:00-07:00`); Task 2 pins that against every fixture time. A file using `+00:00` would come back as `Z`; wa-creel never writes that.
-- Spec 6.4 lets a second tap on the chosen species clear it. wa-creel cannot clear a species once set (`catch-ui.js:216-226`), but `null` passes its rules, so the record shape is unchanged. Clearing does not change the sticky species.
+- Species cannot be cleared once set, like wa-creel (`catch-ui.js:216-226`); spec 6.4 updated to match. Outcome can be cleared, as in wa-creel.
 
 ## Global Constraints
 
@@ -157,7 +157,7 @@ public:
     Q_INVOKABLE QString logCatch();   // the new id; "" with no vessel lat/lon or a failed write (nothing kept)
     // {id, title, logged, position, area, species, outcome}; {} for an unknown or deleted id.
     Q_INVOKABLE QVariantMap info(const QString& id) const;
-    Q_INVOKABLE bool setSpecies(const QString& id, const QString& species); // "" clears; a species also sets catchSpecies
+    Q_INVOKABLE bool setSpecies(const QString& id, const QString& species); // must be one of the list ("" is refused); also sets catchSpecies
     Q_INVOKABLE bool setOutcome(const QString& id, const QString& outcome); // "" clears
     Q_INVOKABLE bool remove(const QString& id);                             // tombstone
     Q_INVOKABLE QString newestId() const;                                   // "" when none
@@ -173,7 +173,7 @@ signals:
   - `logWritesRecord`: at the east area centroid: id matches `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`; `get(id)` has time `"2026-10-25T23:07:00.000Z"`, the lat and lon, no accuracy, species "", outcome "", hasPhoto false, deviceId equal to `settings.deviceId()` (a UUID), updatedAt the clock's ms, model equal to `call.modelStamp(lat, lon, now)`, deleted false; SQL shows `accuracy`, `species`, `outcome`, `photo_version`, `photo_removed` IS NULL; `catchesChanged` once.
   - `logCommittedOnReturn`: right after `logCatch`, a second `QSQLITE` connection to the same plotter.db counts 1 row.
   - `noStampOutsideAreas`: at (47.60, -122.35): `model` IS NULL in SQL, `info(id)["area"] == ""`.
-  - `stickySpecies`: `setSpecies(a, "Coho")` sets `catchSpecies() == "Coho"`; the next `logCatch` has species "Coho"; `setSpecies(b, "")` clears b and the sticky stays "Coho".
+  - `stickySpecies`: `setSpecies(a, "Coho")` sets `catchSpecies() == "Coho"`; the next `logCatch` has species "Coho"; `setSpecies(b, "")` returns false, b keeps its species, and the sticky stays "Coho".
   - `badValuesRefused`: `setSpecies(id, "Trout")`, `setOutcome(id, "kept")`, `setSpecies("nope", "Coho")` are false and change nothing.
   - `editBumpsUpdatedAt`: clock + 1 min, `setOutcome(id, "retained")`: updatedAt is the new ms; `setOutcome(id, "")`: outcome IS NULL; the same value twice writes once (updatedAt unchanged).
   - `updatedAtNeverGoesBack`: clock - 10 min, `setOutcome(id, "released")`: updatedAt == previous + 1.

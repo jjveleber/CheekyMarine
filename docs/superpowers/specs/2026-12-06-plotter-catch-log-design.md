@@ -86,7 +86,7 @@ At the tap, from `FishingCall` at the real current time (not the day bar time): 
 - The catch sheet, an in-page sheet like AreaSheet (tap only, paginated, no scrolling):
   - Title "Catch at 2:20 PM" (12-hour; date added when not today, "Dec 5, 2:20 PM").
   - Position in the plotter's position format, and the area name from the stamp if any, with its call word.
-  - Species: one tap target per species, the chosen one highlighted. Tapping the chosen one again clears it.
+  - Species: one tap target per species, the chosen one highlighted. A species can be changed but not cleared once set, like wa-creel (my call).
   - Outcome: "Retained" and "Released"; tapping the chosen one again clears it.
   - "Delete" with a confirm "Delete this catch?" (Delete, Cancel).
   - "Done" closes the sheet. Closing keeps the catch even with empty fields.
