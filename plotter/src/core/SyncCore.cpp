@@ -1,5 +1,6 @@
 #include "core/SyncCore.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <QHash>
 

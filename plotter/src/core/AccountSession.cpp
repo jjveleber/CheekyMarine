@@ -58,10 +58,11 @@ bool AccountSession::save() const
     QSaveFile f(m_file);
     if (!f.open(QIODevice::WriteOnly))
         return false;
+    if (!f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner)) // the temp file, before any token is written
+        return false;
     const QJsonObject o{{"project", m_project}, {"uid", m_uid}, {"email", m_email},
         {"googleRefresh", m_googleRefresh}, {"firebaseRefresh", m_firebaseRefresh}};
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
-    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner); // on the temp file, before the rename
     return f.commit();
 }
 
