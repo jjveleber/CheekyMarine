@@ -1,3 +1,4 @@
+#include "core/CallData.h"
 #include "core/CallStore.h"
 #include <QTemporaryDir>
 #include <QtTest>
@@ -77,6 +78,48 @@ private slots:
         QCOMPARE(m.lastModified, QStringLiteral("lm"));
         QCOMPARE(m.areasCheckedAt, a);
         QCOMPARE(m.lastCheckAt, b);
+    }
+    // The ids come from the files on disk the first time, then from the last save.
+    void ids()
+    {
+        QTemporaryDir tmp;
+        const QByteArray state = readFixture("state.json"), areas = readFixture("areas.json");
+        {
+            CallStore s(tmp.path());
+            QVERIFY(!s.areaIds() && !s.stateIds());
+            QVERIFY(s.saveState(state, QString()) && s.saveAreas(areas, QString()));
+            QCOMPARE(s.stateIds()->size(), 5);
+            QCOMPARE(s.areaIds()->size(), 6);
+            QByteArray fewer = state;
+            fewer.replace("47.7675_122.4608", "47.7455_122.4396"); // a duplicate key: one area fewer
+            QVERIFY(s.saveState(fewer, QString()));
+            QCOMPARE(s.stateIds()->size(), 4);
+            QVERIFY(!s.saveAreas("junk", QString())); // a refused body keeps the ids
+            QCOMPARE(s.areaIds()->size(), 6);
+        }
+        CallStore s(tmp.path());
+        QCOMPARE(s.stateIds()->size(), 4);
+        QVERIFY(s.areaIds()->contains(QStringLiteral("47.6749_122.2167")));
+    }
+    // A state saved with the caller's parse keeps it: parsedState() hands it on without reading the
+    // file again (a new call is parsed once). A new store reads the file.
+    void savedParseHandedOn()
+    {
+        QTemporaryDir tmp;
+        const QByteArray state = readFixture("state.json");
+        CallStore s(tmp.path());
+        const CallState parsed = *parseCallState(state);
+        QVERIFY(s.saveState(state, QStringLiteral("e"), parsed));
+        QCOMPARE(s.meta().etag, QStringLiteral("e"));
+        QCOMPARE(s.state().value(), state);
+        QFile f(tmp.path() + QStringLiteral("/state.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("junk");
+        f.close();
+        QVERIFY(s.parsedState().has_value());
+        QCOMPARE(s.parsedState()->generatedAt, parsed.generatedAt);
+        QCOMPARE(s.stateIds()->size(), 5);
+        QVERIFY(!CallStore(tmp.path()).parsedState().has_value());
     }
 };
 

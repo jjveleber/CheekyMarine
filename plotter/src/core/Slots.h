@@ -46,6 +46,8 @@ QString widestSample(Field field);
 // Every field in enum order as {name, label} maps, for the QML pickers. With chartView false the
 // Area, Call and Bottom speed fields are left out (they belong to chart views).
 QVariantList fieldChoices(bool chartView = true);
+// Area, Call and Bottom speed: read from the fishing call, offered on chart views only.
+bool isCallField(Field f);
 
 // Shared by DraftSlotsModel and DraftCellsModel. The `formatted` (Value) or `unit` (Unit) role of a field.
 enum class FieldText { Value, Unit };

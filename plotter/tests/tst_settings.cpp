@@ -36,6 +36,8 @@ private slots:
         QCOMPARE(s.orientation(), QStringLiteral("head"));
         QCOMPARE(s.paletteMode(), QStringLiteral("auto"));
         QCOMPARE(s.lastPalette(), QStringLiteral("day"));
+        QCOMPARE(s.lastLat(), 47.98); // the home port, Everett
+        QCOMPARE(s.lastLon(), -122.22);
         QCOMPARE(s.lastViewId(), QString());
         QCOMPARE(s.tabBarHideS(), 8);
         QVERIFY(!s.property("touchLockTimeoutS").isValid()); // no idle lock any more

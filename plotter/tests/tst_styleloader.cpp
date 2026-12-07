@@ -138,6 +138,60 @@ private slots:
         QVERIFY(!r->contains("sprite"));
         QCOMPARE(r->value("glyphs").toString(), QStringLiteral("file:///p/charts/glyphs/{fontstack}/{range}.pbf"));
     }
+    // #153: the packs' coalne and hazard source layers hold point features, which a line layer cannot
+    // draw (MapLibre warns "Invalid geometry in line layer"). Every line layer leaves points out.
+    void lineLayersSkipPoints() {
+        const QJsonObject in = load("nav-day");
+        const QJsonArray before = in["layers"].toArray();
+        const QJsonArray after = skipPointsInLineLayers(in)["layers"].toArray();
+        QCOMPARE(after.size(), before.size());
+        const QJsonArray guard{"!=", QJsonArray{"geometry-type"}, "Point"};
+        int lines = 0, bare = 0;
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            const QJsonObject b = before[i].toObject(), a = after[i].toObject();
+            if (b["type"].toString() != "line") {
+                QCOMPARE(a, b);
+                continue;
+            }
+            ++lines;
+            QJsonObject rest = a;
+            rest.remove("filter");
+            QJsonObject restBefore = b;
+            restBefore.remove("filter");
+            QCOMPARE(rest, restBefore);
+            if (!b.contains("filter")) {
+                ++bare;
+                QCOMPARE(a["filter"], QJsonValue(guard));
+            } else {
+                QCOMPARE(a["filter"], QJsonValue(QJsonArray{"all", guard, b["filter"]}));
+            }
+        }
+        QVERIFY(lines > 0);
+        QVERIFY(bare > 0); // coalne and hazard-outline have no filter
+    }
+    // A legacy-syntax filter gets the legacy guard: MapLibre reads an "all" with any legacy child as
+    // legacy, and the expression guard is not valid legacy syntax (the layer would be dropped).
+    void lineLayerGuardMatchesFilterSyntax() {
+        const QJsonArray legacy{"==", "class", "X"};
+        const QJsonArray legacyAll{"all", QJsonArray{"has", "VALDCO"}, QJsonArray{"!in", "class", "A", "B"}};
+        const QJsonArray expression{"==", QJsonArray{"get", "class"}, "X"};
+        const QJsonArray exprIn{"in", QJsonArray{"get", "class"}, QJsonArray{"literal", QJsonArray{"A"}}};
+        const auto line = [](const QString& id, const QJsonValue& filter) {
+            QJsonObject l{{"id", id}, {"type", "line"}, {"source", "enc"}};
+            if (!filter.isNull()) l["filter"] = filter;
+            return l;
+        };
+        QJsonObject style{{"layers", QJsonArray{line("a", legacy), line("b", legacyAll), line("c", expression),
+                                                line("d", exprIn), line("e", QJsonValue())}}};
+        const QJsonArray out = skipPointsInLineLayers(style)["layers"].toArray();
+        const QJsonArray legacyGuard{"!=", "$type", "Point"};
+        const QJsonArray exprGuard{"!=", QJsonArray{"geometry-type"}, "Point"};
+        QCOMPARE(out[0]["filter"], QJsonValue(QJsonArray{"all", legacyGuard, legacy}));
+        QCOMPARE(out[1]["filter"], QJsonValue(QJsonArray{"all", legacyGuard, legacyAll}));
+        QCOMPARE(out[2]["filter"], QJsonValue(QJsonArray{"all", exprGuard, expression}));
+        QCOMPARE(out[3]["filter"], QJsonValue(QJsonArray{"all", exprGuard, exprIn}));
+        QCOMPARE(out[4]["filter"], QJsonValue(exprGuard));
+    }
     void noGlyphsPassesThrough() {
         QJsonObject s = load("nav-day");
         s.remove("glyphs");

@@ -1,6 +1,7 @@
 #include "ViewDraft.h"
 #include "FishingCall.h"
 #include "Settings.h"
+#include "Slots.h"
 #include "Tilings.h"
 #include "VesselModel.h"
 #include <QDebug>
@@ -248,8 +249,7 @@ void ViewDraft::setCall(const QString& key, const QVariant& value) {
 
 void ViewDraft::setCellField(int index, const QString& field) {
     const auto f = fieldFromName(field);
-    if (index < 0 || index >= m_view.cells.fields.size() || !f || *f == Field::Area || *f == Field::Call ||
-        *f == Field::BottomSpeed) {
+    if (index < 0 || index >= m_view.cells.fields.size() || !f || isCallField(*f)) {
         qWarning() << "view draft: rejected cell" << index << field;
         return;
     }

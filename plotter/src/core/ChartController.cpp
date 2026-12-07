@@ -11,6 +11,7 @@
 #include "core/Tracks.h"
 #include "core/VesselModel.h"
 #include <QDebug>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -120,7 +121,9 @@ std::expected<QJsonObject, QString> readStyle(const QString& mode, const QString
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject())
         return std::unexpected(QStringLiteral("bad JSON: ") + err.errorString());
-    return rewriteStyle(doc.object(), packDir, sourceFiles);
+    auto style = rewriteStyle(doc.object(), packDir, sourceFiles);
+    if (!style) return style;
+    return skipPointsInLineLayers(*style);
 }
 
 // The day, dusk and night `mode` styles of `packDir`, keyed by styleName, each read, rewritten and
@@ -373,7 +376,10 @@ ChartController::ChartController(ChartMap& map, Settings& settings, VesselModel&
     // Connect before the first load: the real map emits styleLoaded inside setStyleJson.
     connect(&m_map, &ChartMap::styleLoaded, this, &ChartController::onStyleLoaded);
     connect(&m_map, &ChartMap::userGesture, this, [this] { setFollow(false); });
-    connect(&m_map, &ChartMap::viewportChanged, this, &ChartController::applyCamera);
+    connect(&m_map, &ChartMap::viewportChanged, this, [this] {
+        m_camera.reset();
+        applyCamera();
+    });
     // Started by the first signal only, so a steady camera feed cannot postpone the notice; the bounds are
     // read when the timer fires, so the last position is still evaluated.
     m_noticeTimer.setSingleShot(true);
@@ -383,6 +389,10 @@ ChartController::ChartController(ChartMap& map, Settings& settings, VesselModel&
         if (!m_noticeTimer.isActive()) m_noticeTimer.start();
     };
     connect(&m_map, &ChartMap::cameraChanged, this, startNoticeTimer);
+    // A zoom the map does itself (pinch, wheel) changes the dead-band of the drawn position.
+    connect(&m_map, &ChartMap::cameraChanged, this, [this] {
+        if (updateShownPosition()) pushOwnShip();
+    });
     connect(&m_map, &ChartMap::viewportChanged, this, startNoticeTimer);
     connect(&m_settings, &Settings::shallowMChanged, this, &ChartController::applyDepthFilters);
     connect(&m_settings, &Settings::safetyMChanged, this, &ChartController::applyDepthFilters);
@@ -436,6 +446,7 @@ void ChartController::setPalette(const QString& palette) {
 void ChartController::setFollow(bool follow) {
     if (follow == m_follow) return;
     m_follow = follow;
+    m_camera.reset(); // the user may have moved the map
     emit followChanged();
     applyCamera();
 }
@@ -448,7 +459,7 @@ void ChartController::setImages(const QHash<QString, QImage>& images) {
 
 void ChartController::setTracks(const QList<QList<LatLon>>& tracks) {
     m_tracks = tracks;
-    if (m_ready) m_map.setGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
+    if (m_ready) pushGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
 }
 
 void ChartController::setActiveTrack(const QList<LatLon>& points) {
@@ -456,7 +467,7 @@ void ChartController::setActiveTrack(const QList<LatLon>& points) {
     if (!m_ready) return;
     QElapsedTimer timer;
     if (m_writeTiming) timer.start();
-    m_map.setGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
+    pushGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
     if (m_writeTiming) m_writeTimesUs.append(timer.nsecsElapsed() / 1000);
 }
 
@@ -473,6 +484,7 @@ void ChartController::zoomIn() { zoomBy(1); }
 void ChartController::zoomOut() { zoomBy(-1); }
 
 void ChartController::recenter() {
+    m_camera.reset();
     if (m_follow) applyCamera();
     else setFollow(true);
 }
@@ -522,11 +534,13 @@ void ChartController::updateNotice() {
 void ChartController::onStyleLoaded() {
     if (!m_loadPending) return; // one set of runtime additions per load
     m_loadPending = false;
+    m_pushed.clear(); // the load dropped the runtime sources
+    m_camera.reset();
     for (auto it = m_images.cbegin(); it != m_images.cend(); ++it) m_map.addImage(it.key(), it.value());
-    m_map.setGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
-    m_map.setGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
-    m_map.setGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
-    m_map.setGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(m_vessel.state(), ownShipOptions()));
+    pushGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
+    pushGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
+    pushGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
+    pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(shownState(), ownShipOptions()));
     for (const QJsonObject& layer : runtimeLayers(overlayColours(m_palette),
                                                          trackColour(QColor(m_settings.trackColor()), m_palette),
                                                          m_settings.trackLineType())) m_map.addLayer(layer);
@@ -563,6 +577,7 @@ void ChartController::onVessel() {
         m_noPosition = noPos;
         emit noPositionChanged();
     }
+    updateShownPosition();
     pushOwnShip();
     refreshSelection(); // range and bearing are from the own ship
     applyCamera();
@@ -573,7 +588,44 @@ OwnShipOptions ChartController::ownShipOptions() const {
 }
 
 void ChartController::pushOwnShip() {
-    if (m_ready) m_map.setGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(m_vessel.state(), ownShipOptions()));
+    if (m_ready) pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(shownState(), ownShipOptions()));
+}
+
+// Half-pixel dead-band: the drawn position follows the vessel only once it is 0.5 screen pixel or more
+// away at the current zoom, so GPS jitter at anchor redraws nothing. True if the drawn position changed.
+bool ChartController::updateShownPosition() {
+    const VesselState& s = m_vessel.state();
+    if (!s.lat || !s.lon) {
+        const bool had = m_shownPos.has_value();
+        m_shownPos.reset();
+        return had;
+    }
+    const LatLon pos{*s.lat, *s.lon};
+    if (m_shownPos) {
+        const double zoom = std::clamp(m_map.zoom(), m_minZoom, m_maxZoom);
+        if (distanceM(*m_shownPos, pos) < 0.5 * metresPerPixel(pos.lat, zoom)) return false;
+    }
+    m_shownPos = pos;
+    return true;
+}
+
+// The vessel state with the drawn position (updateShownPosition).
+VesselState ChartController::shownState() const {
+    VesselState s = m_vessel.state();
+    if (m_shownPos) {
+        s.lat = m_shownPos->lat;
+        s.lon = m_shownPos->lon;
+    }
+    return s;
+}
+
+void ChartController::pushGeoJson(const QString& source, const QJsonObject& featureCollection) {
+    const QByteArray hash = QCryptographicHash::hash(QJsonDocument(featureCollection).toJson(QJsonDocument::Compact),
+                                                     QCryptographicHash::Sha1);
+    const auto it = m_pushed.constFind(source);
+    if (it != m_pushed.constEnd() && *it == hash) return;
+    m_pushed.insert(source, hash);
+    m_map.setGeoJson(source, featureCollection);
 }
 
 // Track color, dash and cap on the two track layers, now; a reload builds them from the settings.
@@ -589,7 +641,7 @@ void ChartController::applyTrackStyle() {
 }
 
 void ChartController::pushAis() {
-    if (m_ready) m_map.setGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
+    if (m_ready) pushGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
     refreshSelection();
 }
 
@@ -661,50 +713,67 @@ void ChartController::refreshSelection() {
 }
 
 void ChartController::applyCamera() {
-    const VesselState& s = m_vessel.state();
+    if (updateShownPosition()) pushOwnShip(); // the dead-band is measured at the current zoom
+    const VesselState s = shownState();
     if (!m_follow) return;
     if (!s.lat || !s.lon) {
-        if (m_startPosition) m_map.setCamera(m_startPosition->lat, m_startPosition->lon, std::clamp(m_map.zoom(), m_minZoom, m_maxZoom), 0);
+        if (m_startPosition) setCamera(m_startPosition->lat, m_startPosition->lon, std::clamp(m_map.zoom(), m_minZoom, m_maxZoom), 0);
         return;
     }
     const LatLon pos{*s.lat, *s.lon};
     const double zoom = std::clamp(m_map.zoom(), m_minZoom, m_maxZoom);
     const QString o = orientation();
     if (o == QLatin1String("north")) {
-        m_map.setCamera(pos.lat, pos.lon, zoom, 0);
+        m_shownBearing.reset();
+        setCamera(pos.lat, pos.lon, zoom, 0);
         return;
     }
     double bearing = 0;
     if (o == QLatin1String("course")) bearing = cogDeg(s).or_else([&] { return trueHeadingDeg(s); }).value_or(0);
     else bearing = trueHeadingDeg(s).or_else([&] { return cogDeg(s); }).value_or(0);
+    // Dead-band: a turn under 1 degree from the bearing shown keeps it (no rotate, no redraw).
+    const double turn = m_shownBearing ? std::abs(std::remainder(bearing - *m_shownBearing, 360.0)) : 360.0;
+    if (turn < 1.0) bearing = *m_shownBearing;
+    else m_shownBearing = bearing;
     // Boat in the lower third: the centre is a sixth of the viewport height ahead of it.
     const LatLon c = destination(pos, bearing, m_map.viewportHeight() / 6 * metresPerPixel(pos.lat, zoom));
-    m_map.setCamera(c.lat, c.lon, zoom, bearing);
+    setCamera(c.lat, c.lon, zoom, bearing);
+}
+
+void ChartController::setCamera(double lat, double lon, double zoom, double bearingDeg) {
+    const std::array<double, 4> camera{lat, lon, zoom, bearingDeg};
+    if (m_camera == camera) return;
+    m_camera = camera;
+    m_map.setCamera(lat, lon, zoom, bearingDeg);
 }
 
 namespace {
 // Fill and outline color of the call areas at `step` (spec 6.4): the score ramp, or at night with
-// the red setting the red strength, both grey where the step has no score or is past the feature's
-// scores; plain grey for no call.
+// the red setting the red strength, both gray where the step has no score or is past the feature's
+// scores; plain gray for no call.
 QJsonValue callColor(int step, bool night, const QString& nightMode) {
-    const QString grey = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
-    if (step < 0) return grey;
+    const QString gray = night ? QStringLiteral("#1a0000") : QStringLiteral("#9aa3ab");
+    if (step < 0) return gray;
     const QJsonArray s{"at", step, QJsonArray{"get", "s"}};
     const QJsonArray color = night && nightMode == QLatin1String("red")
         ? QJsonArray{"rgba", 255, QJsonArray{"*", 40, s}, 0, QJsonArray{"+", 0.12, QJsonArray{"*", 0.6, s}}}
         : QJsonArray{"interpolate", QJsonArray{"linear"}, s, 0, "#5b6b7b", 0.1, "#f08c3c", 0.25, "#f0c34c",
                      0.5, "#a8d94c", 0.75, "#35d07f", 1, "#5effa8"};
-    // A step past the end of a feature's scores would make "at" fail and MapLibre fill black: grey instead.
-    return QJsonArray{"case", QJsonArray{">=", step, QJsonArray{"length", QJsonArray{"get", "s"}}}, grey,
-                      QJsonArray{"<", s, 0}, grey, color};
+    // A step past the end of a feature's scores would make "at" fail and MapLibre fill black: gray instead.
+    return QJsonArray{"case", QJsonArray{">=", step, QJsonArray{"length", QJsonArray{"get", "s"}}}, gray,
+                      QJsonArray{"<", s, 0}, gray, color};
 }
 } // namespace
+
+QString ChartController::callNightMode() const {
+    return m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString();
+}
 
 // The three call layers as they should be now (palette, view call settings, step, selection).
 QList<QJsonObject> ChartController::callLayers() const {
     const bool night = m_palette == QLatin1String("night");
     const QString fill = m_callStyle.value(QStringLiteral("fill"), QStringLiteral("medium")).toString();
-    const QString nightMode = m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString();
+    const QString nightMode = callNightMode();
     const bool visible = m_callStyle.value(QStringLiteral("on")).toBool()
                          && m_callStyle.value(QStringLiteral("areas")).toString() != QLatin1String("hide")
                          && !(night && nightMode == QLatin1String("hide"));
@@ -759,10 +828,10 @@ void ChartController::setCallAreas(const QJsonObject& featureCollection) {
 }
 
 void ChartController::setCallStep(int step) {
+    if (step == m_callStep) return; // every minute tick and vessel-driven change asks again
     m_callStep = step;
     if (!m_ready || !m_callAreas) return;
-    const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"),
-                                       m_callStyle.value(QStringLiteral("night"), QStringLiteral("dim")).toString());
+    const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"), callNightMode());
     m_map.setPaintProperty(OverlayIds::kCallFillLayer, QStringLiteral("fill-color"), color);
     m_map.setPaintProperty(OverlayIds::kCallLineLayer, QStringLiteral("line-color"), color);
 }

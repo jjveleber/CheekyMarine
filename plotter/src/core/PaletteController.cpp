@@ -26,7 +26,12 @@ void PaletteController::evaluate() {
         set(mode);
         return;
     }
-    if (!m_hadPosition) return; // keep the last palette
+    if (!m_hadPosition) { // the system clock at the last known position, else the home port
+        set(paletteName(paletteAt(m_nowUtc(), m_settings.lastLat(), m_settings.lastLon())));
+        return;
+    }
+    // Stored to 0.01 degree (about 1 km, the sun times move seconds): at most one write a minute under way.
+    m_settings.setLastPosition(std::round(*s.lat * 100) / 100, std::round(*s.lon * 100) / 100);
     const QDateTime when = s.gnssTime
                                ? QDateTime::fromSecsSinceEpoch(qint64(std::floor(*s.gnssTime)), QTimeZone::UTC)
                                : m_nowUtc();

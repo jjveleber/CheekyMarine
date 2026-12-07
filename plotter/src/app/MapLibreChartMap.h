@@ -23,6 +23,7 @@ public:
     void setGeoJson(const QString& source, const QJsonObject& featureCollection) override;
     void addImage(const QString& id, const QImage& image) override;
     void addLayer(const QJsonObject& layer, const QString& beforeId) override;
+    using ChartMap::addLayer; // the one-argument form stays visible here
     void setCamera(double lat, double lon, double zoom, double bearingDeg) override;
     void setZoom(double zoom) override;
     double zoom() const override;

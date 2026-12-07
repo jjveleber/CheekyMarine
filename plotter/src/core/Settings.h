@@ -2,6 +2,7 @@
 #include "Fields.h"
 #include "Store.h"
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonValue>
 #include <QObject>
 #include <QVariantMap>
@@ -54,6 +55,10 @@ public:
     QString paletteMode() const { return str("paletteMode"); }
     QString lastPalette() const { return str("lastPalette"); }
     QString lastViewId() const { return str("lastViewId"); }
+    // The last vessel position the palette saw, {lat, lon} in degrees; the home port (Everett) until
+    // one is seen. Not a QML property.
+    double lastLat() const { return m_v.value("lastPosition").toArray().at(0).toDouble(); }
+    double lastLon() const { return m_v.value("lastPosition").toArray().at(1).toDouble(); }
     int tabBarHideS() const { return m_v.value("tabBarHideS").toInt(); }
     bool showChartNotice() const { return m_v.value("showChartNotice").toBool(); }
     double panelDiagonalIn() const { return m_v.value("panelDiagonalIn").toDouble(); }
@@ -80,6 +85,7 @@ public:
     void setPaletteMode(const QString& v) { if (put("paletteMode", v)) emit paletteModeChanged(); }
     void setLastPalette(const QString& v) { if (put("lastPalette", v)) emit lastPaletteChanged(); }
     void setLastViewId(const QString& v) { if (put("lastViewId", v)) emit lastViewIdChanged(); }
+    void setLastPosition(double lat, double lon) { put("lastPosition", QJsonArray{lat, lon}); }
     void setTabBarHideS(int v) { if (put("tabBarHideS", v)) emit tabBarHideSChanged(); }
     void setShowChartNotice(bool v) { if (put("showChartNotice", v)) emit showChartNoticeChanged(); }
     void setPanelDiagonalIn(double v) { if (put("panelDiagonalIn", v)) emit panelDiagonalInChanged(); }

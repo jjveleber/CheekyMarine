@@ -3,6 +3,7 @@
 #include "core/Geo.h"
 #include "core/NoticeAreas.h"
 #include "core/PackCatalog.h"
+#include "core/VesselState.h"
 #include <QHash>
 #include <QImage>
 #include <QJsonObject>
@@ -12,6 +13,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <array>
 #include <optional>
 
 struct Depths;
@@ -128,7 +130,7 @@ public:
     // Fishing call areas (spec 6.4): FishingCall::areasGeoJson(). Drawn from the first call on, kept and
     // re-added after every style load, below the style's seabed-cmecs layer.
     void setCallAreas(const QJsonObject& featureCollection);
-    // The chosen step (FishingCall::step); -1 = no call for that time, the areas are grey. Only the fill
+    // The chosen step (FishingCall::step); -1 = no call for that time, the areas are gray. Only the fill
     // and line colors change.
     Q_INVOKABLE void setCallStep(int step);
     // The view's call map (on, areas, fill, night, ...). on=false or areas=hide hides the layers; kept
@@ -161,7 +163,12 @@ private:
     void applyTrackStyle();
     void refreshSelection();
     void applyCamera();
+    void setCamera(double lat, double lon, double zoom, double bearingDeg);
+    bool updateShownPosition();
+    VesselState shownState() const;
+    void pushGeoJson(const QString& source, const QJsonObject& featureCollection);
     QList<QJsonObject> callLayers() const;
+    QString callNightMode() const; // the view's call night setting, "dim" until one is set
     void addCallLayers();
     void applyCallStyle();
     void updateNotice();
@@ -197,6 +204,13 @@ private:
     bool m_loadPending = false; // a setStyleJson whose styleLoaded has not arrived yet
     bool m_ready = false;       // runtime sources and layers are on the map
     QHash<QString, QImage> m_images;
+    // What the map holds since the last style load: a SHA-1 of each runtime source's last GeoJSON
+    // (compact text; a hash, not a copy of a whole day's track) and the last camera {lat, lon, zoom,
+    // bearing}. An unchanged write is skipped (each one renders a frame).
+    QHash<QString, QByteArray> m_pushed;
+    std::optional<std::array<double, 4>> m_camera;
+    std::optional<double> m_shownBearing; // head-up and course-up: the bearing on screen (1 degree dead-band)
+    std::optional<LatLon> m_shownPos;     // the own-ship position drawn (half-pixel dead-band)
     QList<QList<LatLon>> m_tracks;
     QList<LatLon> m_activeTrack;
     QList<LatLon> m_seedTrack;
