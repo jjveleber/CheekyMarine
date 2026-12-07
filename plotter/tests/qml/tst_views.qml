@@ -80,15 +80,17 @@ TestCase {
         property var areaAts: []         // areaAt calls: [lat, lon]
         function areaAt(lat, lon) { areaAts.push([lat, lon]); return areaHit }
         function areaForSheet() { return sheetArea }
+        property var sheetPatch: ({})    // fields sheet() answers in place of its own
         function sheet(id) {
-            return { title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
+            return Object.assign({ title: "Area " + id, subtitle: "Edmonds", word: "Fish", color: "#2e9c4b", bottom: "1.2 kn, rising",
                      bait: "Strong, fading", depth: "40 to 90 ft east", best: "6:00 AM to 9:00 AM, peak 7:30 AM",
-                     distance: "0.4 nm", strip: ["#2e9c4b", "#aaaaaa", "#2e9c4b", "#c44", "#2e9c4b"], stripIndex: 2 }
+                     distance: "0.4 nm", strip: ["#2e9c4b", "#aaaaaa", "#2e9c4b", "#c44", "#2e9c4b"], stripIndex: 2 }, sheetPatch)
         }
         function reset() {
             areaHit = ""
             sheetArea = ""
             areaAts = []
+            sheetPatch = ({})
             const start = new Date(2026, 5, 1, 5, 0).getTime()
             const steps = []
             for (let i = 0; i <= 64; ++i) {
@@ -1613,6 +1615,74 @@ TestCase {
         Theme.palette = "day"
         tapMap(main)
         verify(item(main, "areaSheet").visible, "by day the areas take taps again")
+    }
+
+    // Issue #155: the subtitle wraps clear of the X, as the title does.
+    function test_subtitleClearOfX_data() { return H.sizes().slice(0, 2) }
+    function test_subtitleClearOfX(data) {
+        const main = fishMain(data.w, data.h)
+        callStub.sheetPatch = { subtitle: "south flank of the bank by the old ferry dock, east side" }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const x = item(main, "areaCloseButton")
+        verify(!H.overlaps(item(main, "areaTitle"), x, sheet), "title clear of the X")
+        verify(!H.overlaps(item(main, "areaSubtitle"), x, sheet), "subtitle clear of the X")
+    }
+
+    // Issue #155: with the day bar open and Top and Bottom slot bars on, long strings do not run out
+    // of the sheet: the rows go on pages that the footer's tap buttons step through, and each row is
+    // whole on one of them. The title and subtitle stay on every page.
+    function test_sheetPagesLongContent_data() { return H.sizes().slice(0, 2) }
+    function test_sheetPagesLongContent(data) {
+        const main = fishMain(data.w, data.h)
+        fixture.draft.setCall("barMode", "always")
+        fixture.draft.setSlot("Top", true, "time", 8)
+        fixture.draft.setSlot("Bottom", true, "time", 8)
+        const longText = "pushing up now, then fading off the flank by the old ferry dock as the ebb builds"
+        callStub.sheetPatch = { title: "Edge 48.998N 123.193W", subtitle: "south flank of the bank", bottom: "1.2 kn, rising to 1.8 kn",
+                                bait: longText, depth: longText, best: longText, distance: longText }
+        callStub.areaHit = "a1"
+        tapMap(main)
+        const sheet = item(main, "areaSheet")
+        verify(sheet.visible)
+        waitForRendering(sheet)
+        const body = item(main, "areaBody")
+        const v = H.box(body, sheet)
+        verify(v.y >= 0 && v.y + v.h <= sheet.height + 0.5, "the body inside the sheet")
+        for (const n of ["areaTitle", "areaSubtitle"]) {
+            const t = H.box(item(main, n), sheet)
+            verify(t.y >= 0 && t.y + t.h <= v.y + 0.5, n + " above the body")
+        }
+        const names = ["areaSwatch", "areaBottom", "areaBait", "areaDepth", "areaBest", "areaDistance", "areaStrip"]
+        const seen = {}
+        let pages = 0
+        for (let i = 0; i < 10; ++i) {
+            ++pages
+            const shown = H.box(item(main, "areaPage"), sheet)
+            for (const n of names) {
+                const r = H.box(item(main, n), sheet)
+                if (r.y >= v.y - 0.5 && r.y + r.h <= v.y + v.h + 0.5) seen[n] = true
+                // No row shows cut in half at the page's foot.
+                if (r.y < shown.y + shown.h - 0.5 && shown.y < r.y + r.h - 0.5)
+                    verify(r.y >= shown.y - 0.5 && r.y + r.h <= shown.y + shown.h + 0.5, n + " whole or not shown on page " + pages)
+            }
+            const next = item(main, "areaNext")
+            if (!next.visible || !next.enabled) break
+            mouseClick(next)
+            waitForRendering(sheet)
+        }
+        compare(Object.keys(seen).sort(), names.slice().sort(), "every row whole on a page")
+        if (data.w === 1024) verify(pages > 1, "the case: more than one page at 1024x600")
+        const f = H.box(item(main, "areaNext"), sheet)
+        verify(f.y + f.h <= sheet.height + 0.5, "the footer inside the sheet")
+        // A new area starts on its first page.
+        callStub.areaHit = "a2"
+        item(main, "chartPage").closeArea()
+        tapMap(main)
+        compare(item(main, "areaPageLabel").text, "1 of " + pages)
     }
 
     // Spec 6.6: turning the call Off closes a tap-mode bar, so the fields go back to now.
