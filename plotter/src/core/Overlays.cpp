@@ -132,3 +132,10 @@ QColor trackColour(const QColor& chosen, const QString& palette)
     if (palette == QLatin1String("dusk")) return towardBlack(chosen, 0.45);
     return chosen;
 }
+
+QColor phoneTrackColour(const QString& palette)
+{
+    if (palette == QLatin1String("night")) return QColor(QLatin1String("#C08000"));
+    const QColor day(QLatin1String("#e07000"));
+    return palette == QLatin1String("dusk") ? towardBlack(day, 0.45) : day;
+}

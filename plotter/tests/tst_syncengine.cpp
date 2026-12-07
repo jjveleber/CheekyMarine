@@ -1836,6 +1836,33 @@ private slots:
         QVERIFY(f["photoRemoved"].toObject().contains("nullValue"));
         QVERIFY(!f.contains("photoVersion") || !f["photoVersion"].toObject().contains("stringValue"));
     }
+    // The UI binds pending, which notifies with statusChanged: a catch edit must emit it.
+    void pendingFollowsCatchEdits()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        QSignalSpy spy(e.get(), &SyncEngine::statusChanged);
+        r.catches->save(mk("c1", 100));
+        emit r.log->edited();
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(e->pending(), 1);
+    }
+    void phoneSummaryCountsAndSpans()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        auto e = makeEngine(r, *s, http);
+        QCOMPARE(e->phoneSummary().value("count").toInt(), 0);
+        r.sync->addRemotePoints({{"phone-1", 1'700'000'200, 47.0, -122.0}, {"phone-1", 1'700'000'000, 47.0, -122.0}});
+        const QVariantMap m = e->phoneSummary();
+        QCOMPARE(m.value("count").toInt(), 2);
+        QCOMPARE(m.value("firstMs").toLongLong(), 1'700'000'000'000);
+        QCOMPARE(m.value("lastMs").toLongLong(), 1'700'000'200'000);
+        QCOMPARE(e->remotePoints().size(), 2);
+    }
     void pendingForSignOutCounts()
     {
         Rig r;

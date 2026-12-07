@@ -74,7 +74,10 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_nextDelayMs = -1;
         m_queued = false;
     });
-    connect(&m_log, &CatchLog::edited, this, [this] { schedule(kEditDelayMs); });
+    connect(&m_log, &CatchLog::edited, this, [this] {
+        emit statusChanged(); // pending (a NOTIFY of statusChanged) changed with the edit
+        schedule(kEditDelayMs);
+    });
     if (m_account.state() == QStringLiteral("signedIn")) {
         m_periodic.start();
         schedule(0);
@@ -111,6 +114,18 @@ void SyncEngine::switchAccountIfNeeded(const QString& uid)
 }
 
 int SyncEngine::pending() const { return m_sync.pendingCount(); }
+
+QList<RemotePoint> SyncEngine::remotePoints() const { return m_sync.remotePoints(); }
+
+QVariantMap SyncEngine::phoneSummary() const
+{
+    const QList<RemotePoint> pts = m_sync.remotePoints(); // by t ascending
+    if (pts.isEmpty())
+        return {{QStringLiteral("count"), 0}, {QStringLiteral("firstMs"), 0}, {QStringLiteral("lastMs"), 0}};
+    return {{QStringLiteral("count"), static_cast<int>(pts.size())},
+            {QStringLiteral("firstMs"), pts.first().t * 1000},
+            {QStringLiteral("lastMs"), pts.last().t * 1000}};
+}
 
 void SyncEngine::syncNow()
 {

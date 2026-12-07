@@ -9,6 +9,8 @@ Item {
     property real rightInset: 0         // the tab bar strip over the page's right edge
     property QtObject call: null        // FishingCall: the cached call's generated time
     property QtObject fetcher: null     // CallFetcher; null: no Fishing call block
+    property QtObject account: null     // AccountSession; null: no Account block
+    property QtObject sync: null        // SyncEngine
     signal showAbout()
 
     objectName: "settingsPage"
@@ -32,6 +34,7 @@ Item {
     readonly property var tabBarHides: [{ value: 0, label: "Off" }, { value: 5, label: "5 s" }, { value: 8, label: "8 s" }, { value: 15, label: "15 s" }, { value: 30, label: "30 s" }]
     readonly property var trackIntervals: [{ value: 1, label: "1 s" }, { value: 5, label: "5 s" }, { value: 10, label: "10 s" }, { value: 30, label: "30 s" }]
     readonly property var lineTypes: [{ value: "solid", label: "Solid" }, { value: "dashed", label: "Dashed" }, { value: "dotted", label: "Dotted" }, { value: "dashdot", label: "Dash-dot" }]
+    readonly property var accountProjects: [{ value: "wa-creel", label: "wa-creel" }, { value: "wa-creel-staging", label: "wa-creel-staging" }]
     readonly property var trackDistances: [{ value: 5, label: "5 m" }, { value: 10, label: "10 m" }, { value: 25, label: "25 m" }]
 
     // Depth shown in the current depth unit.
@@ -364,6 +367,137 @@ Item {
                     wrapMode: Text.WordWrap
                 }
             }
+            // Account (account sync): sign in with a code, then the catches and tracks sync. A long press
+            // on the header opens the project choice (wa-creel or staging), kept off the main list.
+            Column {
+                objectName: "accountSection"
+                visible: page.account !== null
+                width: column.width
+                spacing: Units.mm(2)
+                Item {
+                    width: parent.width
+                    height: Units.mm(12)
+                    Label {
+                        objectName: "accountHeader"
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Account"
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4.5)
+                        font.bold: true
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onPressed: holdTimer.restart()
+                        onReleased: holdTimer.stop()
+                        onCanceled: holdTimer.stop()
+                    }
+                    Timer {
+                        id: holdTimer
+                        interval: 1000
+                        onTriggered: page.openList("Account project", page.accountProjects, page.settings.accountProject,
+                                                   v => page.settings.accountProject = v)
+                    }
+                }
+                Column {
+                    visible: page.account !== null && page.account.state === "signedOut"
+                    width: parent.width
+                    spacing: Units.mm(2)
+                    BigButton {
+                        objectName: "accountSignIn"
+                        width: Units.mm(40)
+                        text: "Sign in"
+                        onClicked: page.account.signIn()
+                    }
+                    Label {
+                        objectName: "accountMessage"
+                        visible: text !== ""
+                        width: parent.width
+                        text: page.account ? page.account.message : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4)
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                Column {
+                    visible: page.account !== null && page.account.state === "waitingForCode"
+                    width: parent.width
+                    spacing: Units.mm(2)
+                    Label {
+                        objectName: "accountGoTo"
+                        width: parent.width
+                        text: page.account ? "Go to " + page.account.verificationUrl + " and enter" : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4)
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    Label {
+                        objectName: "accountCode"
+                        text: page.account ? page.account.userCode : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(12) // cap height about 8.5 mm
+                        font.bold: true
+                        font.letterSpacing: Units.mm(1)
+                    }
+                    BigButton {
+                        objectName: "accountCancel"
+                        width: Units.mm(40)
+                        text: "Cancel"
+                        onClicked: page.account.cancelSignIn()
+                    }
+                }
+                Column {
+                    visible: page.account !== null && page.account.state === "signedIn"
+                    width: parent.width
+                    spacing: Units.mm(2)
+                    Label {
+                        objectName: "accountSignedInAs"
+                        width: parent.width
+                        text: page.account ? "Signed in as " + page.account.email : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4)
+                        wrapMode: Text.WrapAnywhere
+                    }
+                    Label {
+                        objectName: "accountStatus"
+                        width: parent.width
+                        text: page.sync ? page.sync.status : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4)
+                        wrapMode: Text.WordWrap
+                    }
+                    Label {
+                        objectName: "accountPending"
+                        visible: page.sync !== null && page.sync.pending > 0
+                        text: page.sync ? page.sync.pending + (page.sync.pending === 1 ? " item waiting" : " items waiting") : ""
+                        color: Theme.text
+                        font.pixelSize: Units.mm(4)
+                    }
+                    Row {
+                        spacing: Units.mm(2)
+                        BigButton {
+                            objectName: "accountSyncNow"
+                            width: Units.mm(40)
+                            text: "Sync now"
+                            enabled: page.sync !== null && !page.sync.running
+                            onClicked: page.sync.syncNow()
+                        }
+                        BigButton {
+                            objectName: "accountSignOut"
+                            width: Units.mm(40)
+                            text: "Sign out"
+                            onClicked: {
+                                const n = page.sync ? page.sync.pendingForSignOut() : 0
+                                if (n > 0) {
+                                    signOutConfirm.waiting = n
+                                    signOutConfirm.visible = true
+                                } else {
+                                    page.account.signOut()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             ChoiceRow {
                 objectName: "aboutButton"
                 text: "About"
@@ -417,6 +551,54 @@ Item {
                         text: modelData.label
                         highlighted: list.current === modelData.value
                         onClicked: { list.apply(modelData.value); list.visible = false }
+                    }
+                }
+            }
+        }
+    }
+
+    // The sign out confirm: covers the page while open, like the Tracks page delete confirm.
+    Rectangle {
+        id: signOutConfirm
+        objectName: "signOutConfirm"
+        property int waiting: 0
+        anchors { fill: parent; rightMargin: page.rightInset }
+        visible: false
+        color: Theme.background
+
+        MouseArea { anchors.fill: parent } // swallow touches
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - Units.mm(12)
+            spacing: Units.mm(4)
+            Label {
+                objectName: "signOutConfirmText"
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: signOutConfirm.waiting + (signOutConfirm.waiting === 1 ? " item hasn't" : " items haven't")
+                      + " synced yet. Sign out anyway?"
+                color: Theme.text
+                font.pixelSize: Units.mm(5)
+                font.bold: true
+                wrapMode: Text.WordWrap
+            }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: Units.mm(4)
+                BigButton {
+                    objectName: "signOutConfirmNo"
+                    width: Units.mm(35)
+                    text: "Cancel"
+                    onClicked: signOutConfirm.visible = false
+                }
+                BigButton {
+                    objectName: "signOutConfirmYes"
+                    width: Units.mm(35)
+                    text: "Sign out"
+                    onClicked: {
+                        signOutConfirm.visible = false
+                        page.account.signOut()
                     }
                 }
             }

@@ -27,7 +27,7 @@ constexpr double kPi = 3.14159265358979323846;
 const QList<double> kValdco{0, 0.9, 1.8, 3.6, 5, 5.4, 9.1, 10, 18.2, 20, 27.4, 30};
 const QStringList kImageIds{OverlayIds::kBoatImage, OverlayIds::kAisImageA, OverlayIds::kAisImageB,
                             OverlayIds::kAisImageHollow, OverlayIds::kCogTipImage, OverlayIds::kCatchImage};
-const QSet<QString> kSources{OverlayIds::kTracksSource, OverlayIds::kActiveTrackSource, OverlayIds::kAisSource,
+const QSet<QString> kSources{OverlayIds::kTracksSource, OverlayIds::kPhoneTracksSource, OverlayIds::kActiveTrackSource, OverlayIds::kAisSource,
                              OverlayIds::kOwnSource, OverlayIds::kCatchesSource};
 
 QJsonValue json(const QByteArray& text) { return QJsonDocument::fromJson("[" + text + "]").array().at(0); }
@@ -421,7 +421,7 @@ void checkOverlays(const FakeChartMap& map) {
     QCOMPARE(QSet<QString>(map.sources.keyBegin(), map.sources.keyEnd()), kSources);
     const int nStyle = styleLayerCount(map.styles.last());
     QCOMPARE(map.layerIds.mid(nStyle),
-             QStringList({"cm-tracks-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
+             QStringList({"cm-tracks-line", "cm-tracks-phone-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
                           "cm-own-heading", "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
     for (int i = nStyle; i < map.layerIds.size(); ++i)
         QVERIFY2(kSources.contains(map.layerSrc.value(map.layerIds[i])), qPrintable(map.layerIds[i]));
@@ -1409,6 +1409,41 @@ private slots:
         r.map.calls.clear();
         r.settings->setTrackLineType("solid");
         QCOMPARE(r.map.count("style"), 0); // still applied in place, not by a style reload
+    }
+
+    void phoneTracksSource() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.ctrl->setPhoneTracks({{{47.98, -122.23}, {47.99, -122.24}}, {{47.90, -122.30}, {47.91, -122.31}}});
+        const QJsonArray fs = r.map.sources.value("cm-tracks-phone")["features"].toArray();
+        QCOMPARE(fs.size(), 2);
+        for (const QJsonValue& f : fs) QCOMPARE(f["geometry"]["type"].toString(), QStringLiteral("LineString"));
+        QCOMPARE(r.map.layerSrc.value("cm-tracks-phone-line"), QStringLiteral("cm-tracks-phone"));
+    }
+
+    void phoneTracksHidden() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setPhoneTracksVisible(false);
+        r.make();
+        r.map.loaded();
+        const auto vis = [&] {
+            return r.map.layers.value("cm-tracks-phone-line")["layout"].toObject()["visibility"].toString();
+        };
+        QCOMPARE(vis(), QStringLiteral("none"));
+        r.settings->setPhoneTracksVisible(true);
+        QCOMPARE(vis(), QStringLiteral("visible"));
+    }
+
+    void phoneTracksSurviveStyleReload() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.ctrl->setPhoneTracks({{{47.98, -122.23}, {47.99, -122.24}}}); // before the style loads
+        r.map.loaded();
+        QCOMPARE(r.map.sources.value("cm-tracks-phone")["features"].toArray().size(), 1);
     }
 
     void trackNightIsAmberWhateverChosen() {
@@ -2488,8 +2523,8 @@ private slots:
         QCOMPARE(r.map.sources.value("cm-call"), callAreas());
         QCOMPARE(r.map.layers.value("cm-call-sel")["filter"], json(R"(["==", ["get", "id"], "a1"])"));
         // the runtime overlays stay on top of the call layers
-        QCOMPARE(r.map.layerIds.mid(r.map.layerIds.size() - 9),
-                 QStringList({"cm-tracks-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
+        QCOMPARE(r.map.layerIds.mid(r.map.layerIds.size() - 10),
+                 QStringList({"cm-tracks-line", "cm-tracks-phone-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
                               "cm-own-heading", "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
     }
 

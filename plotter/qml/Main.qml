@@ -20,6 +20,8 @@ ApplicationWindow {
     property QtObject call: null                  // FishingCall (null: no fishing call UI)
     property QtObject fetcher: null               // CallFetcher (null: no Fishing call block in Settings)
     property QtObject catchLog: null              // CatchLog (null: no fish button, catch sheet or pin taps)
+    property QtObject account: null               // AccountSession (null: no Account block in Settings)
+    property QtObject sync: null                  // SyncEngine
     // home, view (the shown view), tracks, settings or about
     property string page: "view"
     property bool legendOpen: false // dev option --sheet legend
@@ -264,12 +266,15 @@ ApplicationWindow {
             TracksPage {
                 tracks: root.tracksController
                 settings: root.settings
+                sync: root.sync
                 rightInset: tabBar.width
             }
             SettingsPage {
                 settings: root.settings
                 call: root.call
                 fetcher: root.fetcher
+                account: root.account
+                sync: root.sync
                 rightInset: tabBar.width
                 onShowAbout: root.page = "about"
             }

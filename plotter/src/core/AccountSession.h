@@ -36,7 +36,7 @@ public:
     void setTarget(const AccountTarget* t);
     Q_INVOKABLE void signIn();
     Q_INVOKABLE void cancelSignIn();
-    void signOut(); // deletes accountFile, keeps all data
+    Q_INVOKABLE void signOut(); // deletes accountFile, keeps all data
 
     // Calls back with "authorization" and "x-firebase-appcheck", refreshing first when either token
     // expires within 300 s. The callback gets {} when the headers cannot be had. Then state() tells

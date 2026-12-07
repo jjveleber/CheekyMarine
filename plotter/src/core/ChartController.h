@@ -102,6 +102,8 @@ public:
     // The finished visible tracks (cm-tracks) and the track being recorded (cm-track-active): a
     // kept point re-sends only the active one.
     void setTracks(const QList<QList<LatLon>>& tracks);
+    // The phone's tracks (lines from the account sync), drawn under the boat's own tracks.
+    void setPhoneTracks(const QList<QList<LatLon>>& tracks);
     void setActiveTrack(const QList<LatLon>& points);
     // --seed-track: points written ahead of every active-track write (a measurement aid; the recorder never sees them).
     void setSeedTrack(const QList<LatLon>& prefix) { m_seedTrack = prefix; }
@@ -220,6 +222,7 @@ private:
     std::optional<double> m_shownBearing; // head-up and course-up: the bearing on screen (1 degree dead-band)
     std::optional<LatLon> m_shownPos;     // the own-ship position drawn (half-pixel dead-band)
     QList<QList<LatLon>> m_tracks;
+    QList<QList<LatLon>> m_phoneTracks;
     QList<LatLon> m_activeTrack;
     QList<LatLon> m_seedTrack;
     bool m_writeTiming = false;

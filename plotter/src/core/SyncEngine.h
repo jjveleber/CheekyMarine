@@ -4,11 +4,13 @@
 #include "core/Catches.h"
 #include "core/Firestore.h"
 #include "core/PhotoFiles.h"
+#include "core/SyncCore.h"
 #include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 #include <array>
 #include <functional>
 #include <memory>
@@ -27,6 +29,8 @@ class SyncEngine : public QObject {
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged) // "Last sync: 2:20 PM", "Offline", or the last error in plain words
     Q_PROPERTY(int pending READ pending NOTIFY statusChanged)
+    // The phone tracks as stored: {count, firstMs, lastMs} (epoch ms); count 0 when there are none.
+    Q_PROPERTY(QVariantMap phoneSummary READ phoneSummary NOTIFY phoneTracksChanged)
 public:
     static constexpr int kPeriodMs = 15 * 60 * 1000;
     static constexpr int kEditDelayMs = 2000;
@@ -39,6 +43,8 @@ public:
     bool running() const { return m_running; }
     QString status() const { return m_status; }
     int pending() const;
+    QVariantMap phoneSummary() const;
+    QList<RemotePoint> remotePoints() const;
 
     Q_INVOKABLE void syncNow();
     // What sign out would leave unsent on the account (the prompt before signing out).
