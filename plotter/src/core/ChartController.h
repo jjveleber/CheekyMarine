@@ -203,9 +203,10 @@ private:
     bool m_loadPending = false; // a setStyleJson whose styleLoaded has not arrived yet
     bool m_ready = false;       // runtime sources and layers are on the map
     QHash<QString, QImage> m_images;
-    // What the map holds since the last style load: the runtime sources' last GeoJSON and the last
-    // camera {lat, lon, zoom, bearing}. An unchanged write is skipped (each one renders a frame).
-    QHash<QString, QJsonObject> m_pushed;
+    // What the map holds since the last style load: a SHA-1 of each runtime source's last GeoJSON
+    // (compact text; a hash, not a copy of a whole day's track) and the last camera {lat, lon, zoom,
+    // bearing}. An unchanged write is skipped (each one renders a frame).
+    QHash<QString, QByteArray> m_pushed;
     std::optional<std::array<double, 4>> m_camera;
     std::optional<double> m_shownBearing; // head-up and course-up: the bearing on screen (1 degree dead-band)
     std::optional<LatLon> m_shownPos;     // the own-ship position drawn (half-pixel dead-band)

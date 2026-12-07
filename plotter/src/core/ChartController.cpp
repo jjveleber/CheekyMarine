@@ -11,6 +11,7 @@
 #include "core/Tracks.h"
 #include "core/VesselModel.h"
 #include <QDebug>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -388,6 +389,10 @@ ChartController::ChartController(ChartMap& map, Settings& settings, VesselModel&
         if (!m_noticeTimer.isActive()) m_noticeTimer.start();
     };
     connect(&m_map, &ChartMap::cameraChanged, this, startNoticeTimer);
+    // A zoom the map does itself (pinch, wheel) changes the dead-band of the drawn position.
+    connect(&m_map, &ChartMap::cameraChanged, this, [this] {
+        if (updateShownPosition()) pushOwnShip();
+    });
     connect(&m_map, &ChartMap::viewportChanged, this, startNoticeTimer);
     connect(&m_settings, &Settings::shallowMChanged, this, &ChartController::applyDepthFilters);
     connect(&m_settings, &Settings::safetyMChanged, this, &ChartController::applyDepthFilters);
@@ -615,9 +620,11 @@ VesselState ChartController::shownState() const {
 }
 
 void ChartController::pushGeoJson(const QString& source, const QJsonObject& featureCollection) {
+    const QByteArray hash = QCryptographicHash::hash(QJsonDocument(featureCollection).toJson(QJsonDocument::Compact),
+                                                     QCryptographicHash::Sha1);
     const auto it = m_pushed.constFind(source);
-    if (it != m_pushed.constEnd() && *it == featureCollection) return;
-    m_pushed.insert(source, featureCollection);
+    if (it != m_pushed.constEnd() && *it == hash) return;
+    m_pushed.insert(source, hash);
     m_map.setGeoJson(source, featureCollection);
 }
 

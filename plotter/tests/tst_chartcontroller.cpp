@@ -119,6 +119,11 @@ public:
     double zoom() const override { return zoomValue; }
     double viewportHeight() const override { return height; }
     QRectF visibleBounds() const override { return bounds; }
+    // A pinch or wheel zoom done by the map itself (MapLibreChartMap::scaleBy), not by the controller.
+    void zoomByUser(double zoom) {
+        zoomValue = zoom;
+        emit cameraChanged();
+    }
     void setVisibleBounds(double west, double south, double east, double north) {
         bounds = QRectF(QPointF(west, south), QPointF(east, north));
         emit cameraChanged();
@@ -2153,7 +2158,32 @@ private slots:
         QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
     }
 
-    // Recenter, a style reload and the end of a gesture apply the camera even if it did not change.
+    // With follow off, a pinch zoom re-checks the dead-band at once: the boat is drawn at its real
+    // position without waiting for the next vessel snapshot, and the camera is left alone.
+    void subPixelDeadBandRecheckedOnUserZoom() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.settings->setOrientation("north");
+        r.make();
+        r.map.loaded();
+        r.vessel.setState(boat());
+        r.map.gesture(); // follow off
+        const LatLon p = destination({47.98, -122.23}, 0, 0.4 * metresPerPixel(47.98, 13));
+        VesselState v = boat();
+        v.lat = p.lat;
+        v.lon = p.lon;
+        r.vessel.setState(v);
+        r.map.calls.clear();
+        const auto cameras = r.map.cameras.size();
+        r.map.zoomByUser(18);
+        QCOMPARE(r.map.count(QStringLiteral("geojson:") + OverlayIds::kOwnSource), 1);
+        const QJsonArray at = r.map.sources.value(OverlayIds::kOwnSource)["features"][0]["geometry"]["coordinates"].toArray();
+        QCOMPARE(at[1].toDouble(), p.lat);
+        QCOMPARE(r.map.cameras.size(), cameras);
+    }
+
+    // Recenter and a style reload apply the camera even if it did not change. (A pan turns follow off;
+    // turning follow on again re-applies it, see gestureStopsFollowRecenterResumes.)
     void cameraReappliedWhenAsked() {
         Rig r;
         QVERIFY(r.settings);
