@@ -132,6 +132,9 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_accountsession tests/tst_accountsession.cpp)
     plotter_add_test(tst_syncengine tests/tst_syncengine.cpp)
     plotter_add_test(tst_photofiles tests/tst_photofiles.cpp)
+    # Runs only under plotter/tools/sync-emulator-test.sh (CM_FIREBASE_EMULATOR=1); ctest reports it skipped.
+    plotter_add_test(tst_sync_emulator tests/tst_sync_emulator.cpp)
+    set_tests_properties(tst_sync_emulator PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : TstSyncEmulator::initTestCase")
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).

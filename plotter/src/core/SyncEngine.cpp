@@ -35,7 +35,6 @@ qint64 msOf(const QJsonValue& tv)
     return 0;
 }
 constexpr int kCatchPage = 300;
-constexpr qint64 kAccountTrackCap = 500000;
 constexpr int kCapScan = 50;
 
 // A remote tombstone carries only id, deviceId, updatedAt and deleted: put it on the local row, which keeps
@@ -763,7 +762,7 @@ void SyncEngine::pushChunkFrom(std::shared_ptr<QList<qint64>> ids, int ti, std::
 // Stops when under the cap, when a scan returns nothing, or on any failure (the next pass tries again).
 void SyncEngine::trimCap(StepResult firstFailure, Done done)
 {
-    if (m_trackPointCount <= kAccountTrackCap)
+    if (m_trackPointCount <= m_cap)
         return done(firstFailure);
     const QJsonObject query{{"structuredQuery",
         QJsonObject{{"from", QJsonArray{QJsonObject{{"collectionId", "trackChunks"}}}},
@@ -780,7 +779,7 @@ void SyncEngine::trimCap(StepResult firstFailure, Done done)
             const QJsonObject doc = row.toObject()["document"].toObject();
             if (doc.isEmpty())
                 continue;
-            if (left <= kAccountTrackCap)
+            if (left <= m_cap)
                 break;
             const QJsonObject f = doc["fields"].toObject();
             qint64 n = msOf(f["n"]);

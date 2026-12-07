@@ -36,6 +36,7 @@ public:
     static constexpr int kEditDelayMs = 2000;
     static constexpr int kBackoffFirstS = 60;
     static constexpr int kBackoffMaxS = 900;
+    static constexpr qint64 kAccountTrackCap = 500000;
 
     SyncEngine(AccountSession& account, HttpClient& http, SyncStore& sync, CatchStore& catches, CatchLog& log,
         TrackStore& tracks, Settings& settings, QString photoDir, std::function<qint64()> nowMs, QObject* parent = nullptr);
@@ -64,6 +65,8 @@ public:
     // Test seam: replaces the body of steps 3 to 7 (index 2 and up). Return what the step ended with.
     enum class TestOutcome { Ok, Failed, Offline };
     void setStepHook(std::function<TestOutcome(int index)> hook) { m_stepHook = std::move(hook); }
+    // Test only (the emulator test): the account track cap, kAccountTrackCap unless lowered.
+    void setCapForTest(qint64 cap) { m_cap = cap; }
 
 signals:
     void statusChanged();
@@ -147,6 +150,7 @@ private:
     bool m_queued = false;
     bool m_deviceTouched = false;
     qint64 m_trackClearedBefore = 0;
+    qint64 m_cap = kAccountTrackCap; // only setCapForTest changes it
     qint64 m_trackPointCount = 0; // the account's count: as the user touch read it, plus what this run sent or trimmed
     QString m_status;
     bool m_failedOffline = false, m_failedOther = false;
