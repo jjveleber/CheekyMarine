@@ -60,7 +60,18 @@ qint64 serverOf(const QJsonObject& f) {
     return t.isString() ? timestampMs(t.toString()) : 0;
 }
 
+QString serverTextOf(const QJsonObject& f) {
+    const QJsonValue t = f["serverUpdatedAt"].toObject()["timestampValue"];
+    return t.isString() ? t.toString() : QString();
+}
+
 } // namespace
+
+QString timestampSortKey(const QString& s) {
+    static const QRegularExpression re(R"(^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$)");
+    const auto m = re.match(s);
+    return m.hasMatch() ? m.captured(1) + "." + m.captured(2).leftJustified(9, '0') : QString();
+}
 
 QString timestampText(qint64 ms) {
     return QDateTime::fromMSecsSinceEpoch(ms, QTimeZone::UTC).toString(u"yyyy-MM-dd'T'HH:mm:ss.zzz'Z'");
@@ -100,8 +111,9 @@ QJsonObject tombstoneFields(const Catch& c) {
     return {{"id", strV(c.id)}, {"deviceId", strV(c.deviceId)}, {"updatedAt", intV(c.updatedAt)}, {"deleted", boolV(true)}};
 }
 
-std::optional<Catch> catchFromDoc(const QJsonObject& doc, qint64* serverMs) {
+std::optional<Catch> catchFromDoc(const QJsonObject& doc, qint64* serverMs, QString* serverText) {
     const QJsonObject f = doc["fields"].toObject();
+    if (serverText) *serverText = serverTextOf(f);
     Catch c;
     c.id = strOf(f["id"]);
     if (c.id.isEmpty()) return std::nullopt;
@@ -147,8 +159,9 @@ QJsonObject chunkFields(const Chunk& c) {
             {"points", QJsonObject{{"arrayValue", QJsonObject{{"values", vals}}}}}};
 }
 
-std::optional<Chunk> chunkFromDoc(const QJsonObject& doc, qint64* serverMs) {
+std::optional<Chunk> chunkFromDoc(const QJsonObject& doc, qint64* serverMs, QString* serverText) {
     const QJsonObject f = doc["fields"].toObject();
+    if (serverText) *serverText = serverTextOf(f);
     Chunk c;
     c.deviceId = strOf(f["deviceId"]);
     if (!intOf(f["start"], &c.start) || !intOf(f["end"], &c.end)) return std::nullopt;
@@ -187,6 +200,17 @@ QJsonObject sinceQuery(const QString& collection, qint64 afterMs, int limit) {
                                                                            {"value", QJsonObject{{"timestampValue", timestampText(afterMs)}}}}}}},
                          {"orderBy", QJsonArray{QJsonObject{{"field", field}, {"direction", "ASCENDING"}}}},
                          {"limit", limit}}}};
+}
+
+QJsonObject sinceQuery(const QString& collection, const QString& afterText, int limit) {
+    const QJsonObject field{{"fieldPath", "serverUpdatedAt"}};
+    QJsonObject q{{"from", QJsonArray{QJsonObject{{"collectionId", collection}}}},
+                  {"orderBy", QJsonArray{QJsonObject{{"field", field}, {"direction", "ASCENDING"}}}},
+                  {"limit", limit}};
+    if (!afterText.isEmpty())
+        q["where"] = QJsonObject{{"fieldFilter", QJsonObject{{"field", field}, {"op", "GREATER_THAN"},
+                                                              {"value", QJsonObject{{"timestampValue", afterText}}}}}};
+    return {{"structuredQuery", q}};
 }
 
 } // namespace fs

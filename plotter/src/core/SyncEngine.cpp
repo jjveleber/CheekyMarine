@@ -1,12 +1,15 @@
 #include "core/SyncEngine.h"
 #include "core/Firestore.h"
+#include "core/Catches.h"
 #include "core/Settings.h"
+#include "core/SyncCore.h"
 #include "core/SyncStore.h"
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QDebug>
 #include <QUrlQuery>
 #include <algorithm>
 #include <array>
@@ -29,6 +32,16 @@ qint64 msOf(const QJsonValue& tv)
     if (o.contains("timestampValue"))
         return fs::timestampMs(o["timestampValue"].toString());
     return 0;
+}
+constexpr int kCatchPage = 300;
+
+// A remote tombstone carries only id, deviceId, updatedAt and deleted: put it on the local row, which keeps
+// its other columns (a bare tombstone would break the NOT NULL columns of an existing row).
+Catch tombstoneOver(Catch local, const Catch& remote)
+{
+    local.deleted = true;
+    local.updatedAt = remote.updatedAt;
+    return local;
 }
 } // namespace
 
@@ -312,7 +325,126 @@ void SyncEngine::touchDevice(Done done)
 
 // Steps 3 to 7 are filled in by the tasks that own them (user pull, catches, photos, tracks).
 void SyncEngine::pullUser(Done done) { done({}); }
-void SyncEngine::syncCatches(Done done) { done({}); }
 void SyncEngine::fetchPhotos(Done done) { done({}); }
 void SyncEngine::pushTracks(Done done) { done({}); }
 void SyncEngine::pullTracks(Done done) { done({}); }
+
+// Step 4 (spec 6.3). lastCatchPull is the exact serverUpdatedAt text of the newest doc seen (microseconds kept),
+// so the next query's "greater than" never skips or repeats a doc. Texts with different fraction lengths are
+// compared through timestampSortKey, never as raw strings.
+void SyncEngine::syncCatches(Done done) { pullCatchPage(done, false); }
+
+void SyncEngine::pullCatchPage(Done done, bool changed)
+{
+    const QString after = m_sync.value("lastCatchPull");
+    const QByteArray body = json(fs::sinceQuery("catches", after, kCatchPage));
+    call("POST", QUrl(docs() + "/" + userPath() + ":runQuery"), body, [=, this](const Answer& a) {
+        const StepResult r = fromAnswer(a);
+        if (r.kind != StepResult::Ok) {
+            if (changed)
+                m_log.reload();
+            return done(r);
+        }
+        const QString afterKey = fs::timestampSortKey(after);
+        QString newest = after, newestKey = afterKey;
+        int n = 0;
+        bool applied = changed;
+        const QJsonArray rows = QJsonDocument::fromJson(a.reply.body).array();
+        for (const QJsonValue& row : rows) {
+            const QJsonObject doc = row.toObject()["document"].toObject();
+            if (doc.isEmpty())
+                continue; // the empty-result marker
+            ++n;
+            QString text;
+            const std::optional<Catch> rec = fs::catchFromDoc(doc, nullptr, &text);
+            const QString key = fs::timestampSortKey(text);
+            if (!key.isEmpty() && key > newestKey) {
+                newest = text;
+                newestKey = key;
+            }
+            if (rec)
+                applied = mergeRemoteCatch(*rec) || applied;
+        }
+        const bool moved = newestKey > afterKey;
+        if (moved)
+            m_sync.setValue("lastCatchPull", newest);
+        // A full page that did not move the cursor would be asked for again forever: stop.
+        if (n >= kCatchPage && moved)
+            return pullCatchPage(done, applied);
+        if (applied)
+            m_log.reload();
+        pushCatchFrom(std::make_shared<QList<Catch>>(m_sync.pendingCatches()), 0, {}, false, done);
+    });
+}
+
+// wa-creel pullCatches (sync.js). A local win leaves the row as it is: it is pending when it was edited.
+bool SyncEngine::mergeRemoteCatch(const Catch& rec)
+{
+    std::optional<Catch> local = m_catches.get(rec.id);
+    if (!local)
+        return !rec.deleted && m_sync.applyRemoteCatch(rec);
+    bool changed = false;
+    if (!local->deleted && !rec.photoRemoved.isEmpty() && local->photoRemoved != rec.photoRemoved) {
+        // The account flagged a photo as removed: applies whichever side is newer. Saving does not touch
+        // updated_at or synced_updated_at, so this alone never makes the row pending.
+        local->photoRemoved = rec.photoRemoved;
+        if (local->photoVersion == rec.photoRemoved) {
+            local->hasPhoto = false;
+            local->photoVersion.clear();
+            // Task 9: delete the photo file for this catch here.
+        }
+        changed = m_catches.save(*local);
+    }
+    switch (resolveCatch(*local, rec)) {
+    case Winner::Remote: return m_sync.applyRemoteCatch(rec.deleted ? tombstoneOver(*local, rec) : rec) || changed;
+    case Winner::Same: m_sync.markCatchSynced(local->id, local->updatedAt); break; // the account has this edit
+    case Winner::Local: break;
+    }
+    return changed;
+}
+
+// Each pending catch is one commit. 200: mark it sent (not when it was edited meanwhile). 403: an edit hit a
+// remote tombstone, so read the doc and let the delete win; any other refusal is logged and the row stays pending.
+void SyncEngine::pushCatchFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, bool changed, Done done)
+{
+    if (i >= list->size()) {
+        if (changed)
+            m_log.reload();
+        return done(firstFailure);
+    }
+    const Catch c = list->at(i);
+    const QJsonObject write = fs::updateWrite(docName(userPath() + "/catches/" + c.id),
+        c.deleted ? fs::tombstoneFields(c) : fs::catchFields(c), true);
+    auto next = [=, this](StepResult failure, bool ch) { pushCatchFrom(list, i + 1, failure, ch, done); };
+    auto stop = [=, this](const StepResult& r) {
+        if (changed)
+            m_log.reload();
+        done(r);
+    };
+    call("POST", QUrl(docs() + ":commit"), json({{"writes", QJsonArray{write}}}), [=, this](const Answer& a) {
+        const StepResult r = fromAnswer(a);
+        if (r.kind == StepResult::Ok) {
+            m_sync.markCatchSynced(c.id, c.updatedAt);
+            return next(firstFailure, changed);
+        }
+        if (a.kind == Answer::Replied && a.reply.status == 403) {
+            return call("GET", QUrl(docs() + "/" + userPath() + "/catches/" + c.id), {}, [=, this](const Answer& g) {
+                const StepResult gr = fromAnswer(g);
+                if (gr.kind == StepResult::Offline || gr.kind == StepResult::Ended)
+                    return stop(gr);
+                if (gr.kind == StepResult::Ok) {
+                    const std::optional<Catch> rec = fs::catchFromDoc(QJsonDocument::fromJson(g.reply.body).object(), nullptr);
+                    if (rec && rec->deleted) {
+                        const Catch now = m_catches.get(c.id).value_or(c);
+                        return next(firstFailure, m_sync.applyRemoteCatch(tombstoneOver(now, *rec)) || changed);
+                    }
+                }
+                qWarning().noquote() << "Catch refused, kept pending:" << c.id;
+                next(firstFailure, changed);
+            });
+        }
+        if (r.kind == StepResult::Offline || r.kind == StepResult::Ended)
+            return stop(r);
+        next(firstFailure.kind == StepResult::Ok ? r : firstFailure, changed);
+    });
+}

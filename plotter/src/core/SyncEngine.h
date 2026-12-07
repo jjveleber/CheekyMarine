@@ -1,6 +1,7 @@
 #pragma once
 #include "core/AccountSession.h"
 #include "core/HttpClient.h"
+#include "core/Catches.h"
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -8,6 +9,7 @@
 #include <QUrl>
 #include <array>
 #include <functional>
+#include <memory>
 
 class Settings;
 class CatchStore;
@@ -98,6 +100,11 @@ private:
     void fetchPhotos(Done done);
     void pushTracks(Done done);
     void pullTracks(Done done);
+
+    // Step 4: pull the account's catches (paged by serverUpdatedAt), then push the pending ones.
+    void pullCatchPage(Done done, bool changed);
+    bool mergeRemoteCatch(const Catch& rec); // true when the local row changed
+    void pushCatchFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, bool changed, Done done);
 
     AccountSession& m_account;
     HttpClient& m_http;

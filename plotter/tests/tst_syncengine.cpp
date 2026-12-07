@@ -1,12 +1,14 @@
 #include "FakeHttpClient.h"
 #include "core/AccountSession.h"
 #include "core/Catches.h"
+#include "core/Firestore.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/SyncEngine.h"
 #include "core/SyncStore.h"
 #include "core/Tracks.h"
 #include "core/VesselModel.h"
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
@@ -26,6 +28,45 @@ HttpGetter::Reply reply(int status, const QJsonObject& o = {})
     r.status = status;
     r.body = QJsonDocument(o).toJson(QJsonDocument::Compact);
     return r;
+}
+// runQuery answers an array of rows; no document means the empty-result marker.
+HttpGetter::Reply rowsReply(const QList<QJsonObject>& docs)
+{
+    QJsonArray rows;
+    for (const QJsonObject& d : docs)
+        rows.append(QJsonObject{{"document", d}, {"readTime", "2026-12-06T10:00:00Z"}});
+    if (rows.isEmpty())
+        rows.append(QJsonObject{{"readTime", "2026-12-06T10:00:00Z"}});
+    HttpGetter::Reply r;
+    r.status = 200;
+    r.body = QJsonDocument(rows).toJson(QJsonDocument::Compact);
+    return r;
+}
+Catch mk(const QString& id, qint64 updatedAt, const QString& species = QStringLiteral("Coho"), const QString& device = kBoat)
+{
+    Catch c;
+    c.id = id;
+    c.time = QStringLiteral("2026-12-01T10:00:00.000Z");
+    c.lat = 48.1;
+    c.lon = -122.3;
+    c.species = species;
+    c.deviceId = device;
+    c.updatedAt = updatedAt;
+    return c;
+}
+QString catchName(const QString& id)
+{
+    return QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1/catches/") + id;
+}
+QJsonObject remoteDoc(const Catch& c, const QString& serverText)
+{
+    QJsonObject f = c.deleted ? fs::tombstoneFields(c) : fs::catchFields(c);
+    f["serverUpdatedAt"] = QJsonObject{{"timestampValue", serverText}};
+    return {{"name", catchName(c.id)}, {"fields", f}};
+}
+HttpGetter::Reply docReply(const Catch& c, const QString& serverText = QStringLiteral("2026-12-06T10:00:00Z"))
+{
+    return reply(200, remoteDoc(c, serverText));
 }
 HttpGetter::Reply offlineReply()
 {
@@ -52,6 +93,15 @@ public:
         }
     }
     bool holding() const { return !m_queue.empty(); }
+    // Releases requests until the one at the front is a POST to a URL ending in `suffix` (it stays held).
+    void pumpUntil(const QString& suffix)
+    {
+        while (!m_queue.empty() && !m_queue.front().first.url.toString().endsWith(suffix)) {
+            auto item = std::move(m_queue.front());
+            m_queue.pop_front();
+            inner.send(item.first, std::move(item.second));
+        }
+    }
 
 private:
     std::deque<std::pair<HttpRequest, std::function<void(HttpGetter::Reply)>>> m_queue;
@@ -125,6 +175,7 @@ class TstSyncEngine : public QObject {
         http.expect("GET", kDevice, reply(404));
         http.expect("PATCH", kDevice, reply(200));
     }
+    void noCatches(FakeHttpClient& http) { http.expect("POST", kUser + ":runQuery", rowsReply({})); }
     static QStringList seq(const FakeHttpClient& http)
     {
         QStringList out;
@@ -148,10 +199,11 @@ private slots:
         signIn(*s, acc);
         userExists(http, 7);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
         const QStringList got = seq(http);
-        QCOMPARE(got.size(), 4);
+        QCOMPARE(got.size(), 5);
         QVERIFY(got[0].startsWith("GET " + kUser));
         QVERIFY(got[1].startsWith("PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt"));
         QVERIFY(got[2].startsWith("GET " + kDevice));
@@ -177,12 +229,14 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         userExists(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 4);
+        QCOMPARE(http.sent.size(), 5);
         e->syncNow();
-        QCOMPARE(seq(http).mid(4), (QStringList{"GET " + kUser, "PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt"}));
+        QCOMPARE(seq(http).mid(5), (QStringList{"GET " + kUser, "PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt", "POST " + kUser + ":runQuery"}));
     }
     void existingDeviceOnlyTouchesLastSeen()
     {
@@ -208,9 +262,10 @@ private slots:
         http.expect("GET", kUser, reply(404));
         http.expect("POST", kBase + ":commit", reply(200));
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 4);
+        QCOMPARE(http.sent.size(), 5);
         const QJsonObject w = QJsonDocument::fromJson(http.sent[1].body).object()["writes"].toArray()[0].toObject();
         QCOMPARE(w["update"].toObject()["name"].toString(), QStringLiteral("projects/wa-creel-staging/databases/(default)/documents/users/uid-1"));
         const QJsonObject f = w["update"].toObject()["fields"].toObject();
@@ -254,8 +309,9 @@ private slots:
         // Not marked touched: the next pass tries the device again.
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         e->triggerScheduled();
-        QCOMPARE(seq(http).last().left(5), QStringLiteral("PATCH"));
+        QVERIFY(seq(http).last().endsWith(":runQuery")); // the pass got through the device touch
         QVERIFY(e->status().startsWith("Last sync"));
         QCOMPARE(e->pendingDelayMs(), -1);
     }
@@ -305,6 +361,7 @@ private slots:
         http.expect("GET", kUser, reply(500));
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         http.expect("GET", kUser, reply(500));
         auto e = makeEngine(r, *s, http);
         e->syncNow();
@@ -323,6 +380,7 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->triggerScheduled(); // the start-up pass queued by the constructor
         http.sent.clear();
@@ -332,8 +390,9 @@ private slots:
         QCOMPARE(e->pendingDelayMs(), 2000);
         QVERIFY(http.sent.isEmpty());
         userExists(http);
+        noCatches(http);
         e->triggerScheduled();
-        QCOMPARE(http.sent.size(), 2); // one pass, not three
+        QCOMPARE(http.sent.size(), 3); // one pass, not three
         QCOMPARE(e->pendingDelayMs(), -1);
     }
     void queuedDuringPass()
@@ -371,6 +430,7 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         const qint64 at = QDateTime(QDate(2026, 12, 7), QTime(14, 20)).toMSecsSinceEpoch();
         SyncEngine eng(*s, http, *r.sync, *r.catches, *r.log, *r.tracks, *r.settings, r.tmp.path() + "/photos", [at] { return at; });
         SyncEngine* e = &eng;
@@ -399,8 +459,9 @@ private slots:
         QCOMPARE(e->periodicIntervalMs(), -1);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         signIn(*s, acc);
-        QCOMPARE(http.sent.size(), 4);
+        QCOMPARE(http.sent.size(), 5);
         QCOMPARE(e->periodicIntervalMs(), 900'000);
         s->signOut();
         QCOMPARE(e->periodicIntervalMs(), -1);
@@ -431,6 +492,7 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         QList<int> ran;
         e->setStepHook([&](int i) {
@@ -450,6 +512,7 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         QList<int> ran;
         e->setStepHook([&](int i) {
@@ -470,6 +533,7 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         QList<int> ran;
         e->setStepHook([&](int i) {
@@ -507,16 +571,18 @@ private slots:
         signIn(*s, acc);
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(http.sent.size(), 4);
+        QCOMPARE(http.sent.size(), 5);
         s->signOut();
         userExists(http);
         deviceNew(http);
+        noCatches(http);
         signIn(*s, acc); // a pass runs on sign-in
-        QCOMPARE(http.sent.size(), 8);
-        QVERIFY(seq(http)[6].startsWith("GET " + kDevice));
-        QVERIFY(seq(http)[7].startsWith("PATCH " + kDevice));
+        QCOMPARE(http.sent.size(), 10);
+        QVERIFY(seq(http)[7].startsWith("GET " + kDevice));
+        QVERIFY(seq(http)[8].startsWith("PATCH " + kDevice));
     }
     void sessionEndedEndsQuietly()
     {
@@ -533,6 +599,361 @@ private slots:
         // The PATCH after the GET finds no headers and the session gone: no error, no retry.
         QVERIFY(!e->running());
         QCOMPARE(e->pendingDelayMs(), -1);
+    }
+
+    // ---- catches (Task 8) ----
+    QList<QJsonObject> queryBodies(const FakeHttpClient& http)
+    {
+        QList<QJsonObject> out;
+        for (const HttpRequest& q : http.sent)
+            if (q.url.toString().endsWith(":runQuery"))
+                out << QJsonDocument::fromJson(q.body).object();
+        return out;
+    }
+    QJsonObject queryAt(const FakeHttpClient& http, int i)
+    {
+        const auto q = queryBodies(http);
+        return i < q.size() ? q[i] : QJsonObject();
+    }
+    static QString cursorOf(const QJsonObject& body)
+    {
+        return body["structuredQuery"].toObject()["where"].toObject()["fieldFilter"].toObject()["value"].toObject()["timestampValue"].toString();
+    }
+    QList<QJsonObject> commits(const FakeHttpClient& http)
+    {
+        QList<QJsonObject> out;
+        for (const HttpRequest& q : http.sent)
+            if (q.method == "POST" && q.url.toString() == kBase + ":commit")
+                out << QJsonDocument::fromJson(q.body).object();
+        return out;
+    }
+    static QStringList pendingIds(Rig& r)
+    {
+        QStringList ids;
+        for (const Catch& c : r.sync->pendingCatches())
+            ids << c.id;
+        ids.sort();
+        return ids;
+    }
+
+    void pullAppliesNewer()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        r.catches->save(mk("a", 100, "Coho"));
+        r.sync->markCatchSynced("a", 100);
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("a", 200, "Chinook", "phone"), "2026-12-06T10:00:00.123456Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const auto got = r.catches->get("a");
+        QVERIFY(got);
+        QCOMPARE(got->species, QStringLiteral("Chinook"));
+        QCOMPARE(got->updatedAt, qint64(200));
+        QVERIFY(pendingIds(r).isEmpty());
+        QVERIFY(commits(http).isEmpty());
+        QVERIFY(!cursorOf(queryAt(http, 0)).size()); // first pull has no lower bound
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:00.123456Z"));
+    }
+    void pullKeepsNewerLocal()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        r.catches->save(mk("a", 300, "Coho"));
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("a", 200, "Chinook", "phone"), "2026-12-06T10:00:00Z")}));
+        auto e = makeEngine(r, *s, http); // the push has no scripted answer, so the row stays pending
+        e->syncNow();
+        QCOMPARE(r.catches->get("a")->species, QStringLiteral("Coho"));
+        QCOMPARE(pendingIds(r), QStringList{"a"});
+    }
+    void pullTombstoneHidesPin()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        r.catches->save(mk("a", 100));
+        r.sync->markCatchSynced("a", 100);
+        r.log->reload();
+        QCOMPARE(r.log->live().size(), 1);
+        Catch t = mk("a", 150, "", "phone");
+        t.deleted = true;
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(t, "2026-12-06T10:00:00Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(r.catches->get("a")->deleted);
+        QVERIFY(r.log->live().isEmpty());
+        QVERIFY(pendingIds(r).isEmpty());
+    }
+    void pullCursorMoves()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        // 01.5 is later than 01: as plain text ".5Z" sorts before "Z", so a string compare gets it wrong.
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery",
+            rowsReply({remoteDoc(mk("a", 10, "Coho", "phone"), "2026-12-06T10:00:01Z"), remoteDoc(mk("b", 10, "Coho", "phone"), "2026-12-06T10:00:01.5Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:01.5Z"));
+        userExists(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        e->syncNow();
+        QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:01.5Z"));
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:01.5Z")); // an empty page keeps it
+    }
+    void pullCursorKeepsMicros()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("a", 10, "Coho", "phone"), "2026-12-06T10:00:00.123456Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        userExists(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        e->syncNow();
+        QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:00.123456Z"));
+    }
+    void pagesUntilShort()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        QList<QJsonObject> page;
+        for (int i = 0; i < 300; ++i)
+            page << remoteDoc(mk(QStringLiteral("p%1").arg(i), 10, "Coho", "phone"), QStringLiteral("2026-12-06T10:00:%1Z").arg(i % 60, 2, 10, QChar('0')) );
+        // 300 docs: the newest is :59
+        http.expect("POST", kUser + ":runQuery", rowsReply(page));
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("last", 10, "Coho", "phone"), "2026-12-06T10:01:00Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const auto q = queryBodies(http);
+        QCOMPARE(q.size(), 2);
+        QCOMPARE(cursorOf(queryAt(http, 1)), QStringLiteral("2026-12-06T10:00:59Z"));
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:01:00Z"));
+        QVERIFY(r.catches->get("last"));
+        QVERIFY(r.catches->get("p299"));
+    }
+    void fullPageSameTimeStops()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        r.sync->setValue("lastCatchPull", "2026-12-06T10:00:00.5Z");
+        QList<QJsonObject> page;
+        for (int i = 0; i < 300; ++i)
+            page << remoteDoc(mk(QStringLiteral("s%1").arg(i), 10, "Coho", "phone"), "2026-12-06T10:00:00.5Z");
+        for (int i = 0; i < 5; ++i) // would be asked again if the loop did not stop
+            http.expect("POST", kUser + ":runQuery", rowsReply(page));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(queryBodies(http).size(), 1);
+        QVERIFY(!e->running());
+        QCOMPARE(r.sync->value("lastCatchPull"), QStringLiteral("2026-12-06T10:00:00.5Z"));
+    }
+    void photoRemovedApplied()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        // "a": local is newer and still pending. "b": same updatedAt and already synced.
+        Catch a = mk("a", 300);
+        a.hasPhoto = true;
+        a.photoVersion = "v1";
+        r.catches->save(a);
+        Catch b = mk("b", 200);
+        b.hasPhoto = true;
+        b.photoVersion = "v1";
+        r.catches->save(b);
+        r.sync->markCatchSynced("b", 200);
+        Catch ra = mk("a", 200, "Coho", "phone");
+        ra.photoRemoved = "v1";
+        Catch rb = mk("b", 200, "Coho", "phone");
+        rb.photoRemoved = "v1";
+        http.expect("POST", kUser + ":runQuery",
+            rowsReply({remoteDoc(ra, "2026-12-06T10:00:00Z"), remoteDoc(rb, "2026-12-06T10:00:01Z")}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const auto ga = r.catches->get("a");
+        QCOMPARE(ga->photoRemoved, QStringLiteral("v1"));
+        QCOMPARE(ga->photoVersion, QString());
+        QVERIFY(!ga->hasPhoto);
+        QCOMPARE(ga->updatedAt, qint64(300)); // no new edit time
+        const auto gb = r.catches->get("b");
+        QCOMPARE(gb->photoRemoved, QStringLiteral("v1"));
+        QCOMPARE(gb->photoVersion, QString());
+        QVERIFY(!gb->hasPhoto);
+        QCOMPARE(gb->updatedAt, qint64(200));
+        QCOMPARE(pendingIds(r), QStringList{"a"}); // a was pending before; b did not become pending
+    }
+    void pushLiveAndTombstone()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        Catch live = mk("live", 500, "Chinook");
+        live.model = QJsonObject{{"areaId", "a1"}, {"score", 0.5}};
+        Catch dead = mk("dead", 600);
+        dead.deleted = true;
+        r.catches->save(live);
+        r.catches->save(dead);
+        http.expect("POST", kBase + ":commit", reply(200));
+        http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        const auto cs = commits(http);
+        QCOMPARE(cs.size(), 2);
+        QJsonObject byName;
+        for (const QJsonObject& c : cs) {
+            const QJsonArray w = c["writes"].toArray();
+            QCOMPARE(w.size(), 1);
+            byName[w[0].toObject()["update"].toObject()["name"].toString()] = w[0];
+        }
+        QCOMPARE(byName[catchName("live")].toObject(), fs::updateWrite(catchName("live"), fs::catchFields(live), true));
+        const QJsonObject tw = byName[catchName("dead")].toObject();
+        QCOMPARE(tw, fs::updateWrite(catchName("dead"), fs::tombstoneFields(dead), true));
+        QCOMPARE(tw["update"].toObject()["fields"].toObject().keys(), (QStringList{"deleted", "deviceId", "id", "updatedAt"}));
+        QCOMPARE(tw["updateTransforms"].toArray()[0].toObject()["setToServerValue"].toString(), QStringLiteral("REQUEST_TIME"));
+        QVERIFY(pendingIds(r).isEmpty());
+        QVERIFY(e->status().startsWith("Last sync"));
+    }
+    void editDuringPushStaysPending()
+    {
+        Rig r;
+        FakeHttpClient acc;
+        DeferHttp http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http.inner);
+        deviceNew(http.inner);
+        http.inner.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.inner.expect("POST", kBase + ":commit", reply(200));
+        r.catches->save(mk("a", 100, "Coho"));
+        r.log->reload();
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        http.pumpUntil(":commit");
+        QVERIFY(http.holding()); // the commit is in flight
+        QVERIFY(r.log->setSpecies("a", "Chinook"));
+        http.pump();
+        QCOMPARE(pendingIds(r), QStringList{"a"}); // the reply was for the older version
+        QCOMPARE(r.catches->get("a")->species, QStringLiteral("Chinook"));
+    }
+    void editHitsRemoteTombstone()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        r.catches->save(mk("a", 400));
+        r.log->reload();
+        Catch t = mk("a", 250, "", "phone");
+        t.deleted = true;
+        http.expect("POST", kBase + ":commit", reply(403));
+        http.expect("GET", kUser + "/catches/a", docReply(t));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(r.catches->get("a")->deleted);
+        QVERIFY(pendingIds(r).isEmpty());
+        QVERIFY(r.log->live().isEmpty());
+        QVERIFY(e->status().startsWith("Last sync"));
+    }
+    void otherRefusalStaysPending()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        r.catches->save(mk("a", 100));
+        r.catches->save(mk("b", 200));
+        http.expect("POST", kBase + ":commit", reply(403)); // for a (pending order is by updated_at)
+        http.expect("GET", kUser + "/catches/a", docReply(mk("a", 50, "Coho", "phone")));
+        http.expect("POST", kBase + ":commit", reply(200)); // for b
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 2); // the refusal did not stop the pass
+        QCOMPARE(pendingIds(r), QStringList{"a"});
+        QVERIFY(!r.catches->get("a")->deleted);
+    }
+    void lostReplyKeepsPending()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        r.catches->save(mk("a", 100));
+        http.expect("POST", kBase + ":commit", offlineReply());
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(pendingIds(r), QStringList{"a"});
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        userExists(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        http.expect("POST", kBase + ":commit", reply(200));
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 2);
+        QVERIFY(pendingIds(r).isEmpty());
+    }
+    void firstSignInUploadsAll()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        r.catches->save(mk("a", 100));
+        r.catches->save(mk("b", 200));
+        Catch d = mk("c", 300);
+        d.deleted = true;
+        r.catches->save(d);
+        for (int i = 0; i < 3; ++i)
+            http.expect("POST", kBase + ":commit", reply(200));
+        auto e = makeEngine(r, *s, http);
+        QCOMPARE(pendingIds(r).size(), 3);
+        e->syncNow();
+        QCOMPARE(commits(http).size(), 3);
+        QVERIFY(pendingIds(r).isEmpty());
+        QCOMPARE(e->pending(), 0);
     }
 };
 
