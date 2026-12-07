@@ -30,7 +30,7 @@ QSqlError execAll(QSqlDatabase& db, std::initializer_list<const char*> sqls) {
     return {};
 }
 
-const std::array<Migration, 3> kMigrations{{
+const std::array<Migration, 4> kMigrations{{
     {QVersionNumber(1, 0, 0),
      [](QSqlDatabase& db) {
          return execAll(db, {
@@ -67,6 +67,14 @@ const std::array<Migration, 3> kMigrations{{
              if (!u.exec()) return u.lastError();
          }
          return QSqlError();
+     }},
+    {QVersionNumber(1, 3, 0),
+     [](QSqlDatabase& db) {
+         return execAll(db, {
+             "CREATE TABLE catches(id TEXT PRIMARY KEY, time TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, "
+             "accuracy REAL, species TEXT, outcome TEXT, has_photo INTEGER NOT NULL DEFAULT 0, photo_version TEXT, "
+             "photo_removed TEXT, device_id TEXT NOT NULL, updated_at INTEGER NOT NULL, model TEXT, "
+             "deleted INTEGER NOT NULL DEFAULT 0)"});
      }},
 }};
 
