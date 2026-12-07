@@ -394,7 +394,7 @@ private slots:
         for (int i = 0; i < steps.size(); ++i) {
             const QVariantMap m = steps[i].toMap();
             const QDateTime t = QDateTime::fromMSecsSinceEpoch(m.value(QStringLiteral("t")).toLongLong());
-            QCOMPARE(m.value(QStringLiteral("label")).toString(), t.toLocalTime().toString(QStringLiteral("h:mm AP")));
+            QCOMPARE(m.value(QStringLiteral("label")).toString(), QLocale::c().toString(t.toLocalTime(), QStringLiteral("h:mm AP")));
             const int k = stepIndex(st.times, t);
             QCOMPARE(m.value(QStringLiteral("inCall")).toBool(), k >= 0);
             if (k < 0) {

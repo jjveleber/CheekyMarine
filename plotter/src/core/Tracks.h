@@ -29,7 +29,7 @@ struct TrackInfo {
 class TrackStore {
 public:
     explicit TrackStore(Store& store) : m_store(store) {}
-    // A new visible track named after `started` (epoch seconds) in local time, "yyyy-MM-dd HH:mm".
+    // A new visible track named after `started` (epoch seconds) in local time, "yyyy-MM-dd h:mm AP".
     qint64 create(double started);
     // Adds the points in one transaction and moves `ended` to the last one's time. False (nothing
     // written) on a database error, which is put in `error` when given and logged otherwise.

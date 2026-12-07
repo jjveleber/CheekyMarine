@@ -10,7 +10,7 @@ const bool kTz = (setenv("TZ", "America/Los_Angeles", 1), tzset(), true);
 const LatLon kSeattle{47.6, -122.3};
 QDateTime D(const char* s) { return QDateTime::fromString(QString::fromLatin1(s), Qt::ISODate); }
 qint64 ms(const QDateTime& d) { return d.toMSecsSinceEpoch(); }
-QString hm(const QDateTime& d) { return d.toLocalTime().toString(QStringLiteral("h:mm AP")); }
+QString hm(const QDateTime& d) { return QLocale::c().toString(d.toLocalTime(), QStringLiteral("h:mm AP")); }
 int minutesApart(const QDateTime& a, const QDateTime& b) { return int(qAbs(ms(a) - ms(b)) / 60000); }
 } // namespace
 

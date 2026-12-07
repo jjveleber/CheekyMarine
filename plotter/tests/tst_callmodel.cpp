@@ -15,7 +15,7 @@ QList<QDateTime> makeTimes()
     for (int i = 0; i < 13; ++i) t << QDateTime::fromMSecsSinceEpoch(T0 + i * 900000, QTimeZone::UTC);
     return t;
 }
-QString hm(const QList<QDateTime>& t, int i) { return t[i].toLocalTime().toString(QStringLiteral("h:mm AP")); }
+QString hm(const QList<QDateTime>& t, int i) { return QLocale::c().toString(t[i].toLocalTime(), QStringLiteral("h:mm AP")); }
 qint64 ms(const QDateTime& d) { return d.toMSecsSinceEpoch(); }
 
 CallSeries series()

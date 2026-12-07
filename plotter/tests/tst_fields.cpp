@@ -129,6 +129,11 @@ private slots:
         QCOMPARE(fv(Field::Time, s), QStringLiteral("2:00:00 AM"));
         QCOMPARE(fv(Field::Time, VesselState{}), QStringLiteral("--"));
         QCOMPARE(unitLabel(Field::Time, s, {}), QString());
+        // Midnight and noon hours read 12, not 0.
+        s.gnssTime = 30 * 60;  // 00:30 UTC
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("12:30:00 AM"));
+        s.gnssTime = 12 * 3600 + 30 * 60;  // 12:30 UTC
+        QCOMPARE(fv(Field::Time, s), QStringLiteral("12:30:00 PM"));
     }
     void rpm() {
         VesselState s;

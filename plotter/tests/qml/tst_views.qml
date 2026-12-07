@@ -1314,6 +1314,9 @@ TestCase {
         mouseClick(clock)
         verify(callStub.barOpen)
         verify(bar.visible)
+        const dawnDusk = H.findAll(bar, it => typeof it.text === "string" && it.visible
+                                              && /^\d{1,2}:\d{2} (AM|PM)$/.test(it.text))
+        verify(dawnDusk.length >= 2, "dawn and dusk labels read like 6:12 AM")
         verify(!clock.visible)
         verify(page.callBarHeight > 0)
         fuzzyCompare(bar.height, Units.mm(22), 0.5)

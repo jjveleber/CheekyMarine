@@ -19,7 +19,6 @@ constexpr Stop kRamp[] = {
 };
 constexpr int kRampN = sizeof(kRamp) / sizeof(kRamp[0]);
 
-
 QString depthText(int ft, DepthUnit u)
 {
     double v = ft;

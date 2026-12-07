@@ -1423,6 +1423,12 @@ TestCase {
         compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 4:07 PM")
         compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 3:39 PM")
         compare(H.byName(page, "callResult").text, "No change")
+        callFetcherStub.lastCheck = new Date(2026, 9, 25, 0, 30)
+        callInfoStub.generated = new Date(2026, 9, 25, 12, 30)
+        compare(H.byName(page, "callLastCheck").text, "Last check: Oct 25 12:30 AM")
+        compare(H.byName(page, "callGenerated").text, "Call from: Oct 25 12:30 PM")
+        callFetcherStub.lastCheck = new Date(2026, 9, 25, 16, 7)
+        callInfoStub.generated = new Date(2026, 9, 25, 15, 39)
         callFetcherStub.lastResult = "Could not reach wa-creel"
         compare(H.byName(page, "callResult").text, "Could not reach wa-creel")
 
