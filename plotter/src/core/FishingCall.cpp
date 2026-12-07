@@ -57,9 +57,9 @@ void FishingCall::reload()
     m_state.reset();
     if (const auto body = m_store.areas())
         if (auto areas = parseCallAreas(*body)) m_areas = std::move(*areas);
-    m_areaBoxes.clear();
-    for (const CallArea& a : m_areas) {
-        if (a.ring.isEmpty()) continue;
+    m_boxes.clear();
+    m_containsAt.reset();
+    for (const CallArea& a : m_areas) { // parseCallAreas gives every ring at least four points
         Box b{a.ring[0].lat, a.ring[0].lon, a.ring[0].lat, a.ring[0].lon};
         for (const LatLon& p : a.ring) {
             b.south = std::min(b.south, p.lat);
@@ -67,7 +67,7 @@ void FishingCall::reload()
             b.west = std::min(b.west, p.lon);
             b.east = std::max(b.east, p.lon);
         }
-        m_areaBoxes.insert(a.id, b);
+        m_boxes.append(b);
     }
     m_inView = inViewIds();
     if (const auto body = m_store.state()) {
@@ -106,10 +106,10 @@ std::optional<QSet<QString>> FishingCall::inViewIds() const
 {
     if (!m_view) return std::nullopt;
     QSet<QString> out;
-    for (auto it = m_areaBoxes.cbegin(); it != m_areaBoxes.cend(); ++it) {
-        const Box& b = it.value();
+    for (qsizetype i = 0; i < m_areas.size(); ++i) {
+        const Box& b = m_boxes[i];
         if (b.south <= m_view->north && b.north >= m_view->south && b.west <= m_view->east && b.east >= m_view->west)
-            out.insert(it.key());
+            out.insert(m_areas[i].id);
     }
     return out;
 }
@@ -251,11 +251,21 @@ const CallArea* FishingCall::area(const QString& id) const
     return nullptr;
 }
 
+// The first area whose ring holds p; a point outside an area's box skips its ring.
 const CallArea* FishingCall::containing(LatLon p) const
 {
-    for (const CallArea& a : m_areas)
-        if (pointInRing(p, a.ring)) return &a;
-    return nullptr;
+    if (m_containsAt && m_containsAt->lat == p.lat && m_containsAt->lon == p.lon) return m_contains;
+    m_contains = nullptr;
+    for (qsizetype i = 0; i < m_areas.size(); ++i) {
+        const Box& b = m_boxes[i];
+        if (p.lat < b.south || p.lat > b.north || p.lon < b.west || p.lon > b.east) continue;
+        if (pointInRing(p, m_areas[i].ring)) {
+            m_contains = &m_areas[i];
+            break;
+        }
+    }
+    m_containsAt = p;
+    return m_contains;
 }
 
 // wa-creel nearestArea: by centroid distance. *meters is set when an area is returned.

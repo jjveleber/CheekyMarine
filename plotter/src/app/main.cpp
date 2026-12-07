@@ -164,11 +164,14 @@ int main(int argc, char* argv[]) {
     QCommandLineOption panPathOpt("pan-path", "Pan the chart through LAT,LON,ZOOM;LAT,LON,ZOOM;... again and again (follow off).", "path");
     QCommandLineOption panLegOpt("pan-leg-ms", "Time for each --pan-path leg (default 1500).", "ms");
     QCommandLineOption positionOpt("position", "Chart center while there is no vessel position.", "lat,lon");
+    QCommandLineOption noCallFetchOpt("no-call-fetch", "Do not check wa-creel at start or every 15 min (Update now still does).");
     for (QCommandLineOption* o : {&positionOpt, &shotOpt, &shotAfterOpt, &paletteOpt, &viewOpt, &pageOpt, &editorOpt, &sheetOpt,
-                                  &lockOpt, &recordOpt, &exitAfterOpt, &frameStatsOpt, &seedTrackOpt, &panPathOpt, &panLegOpt})
+                                  &lockOpt, &recordOpt, &exitAfterOpt, &frameStatsOpt, &seedTrackOpt, &panPathOpt, &panLegOpt,
+                                  &noCallFetchOpt})
         o->setFlags(QCommandLineOption::HiddenFromHelp);
     cli.addOptions({positionOpt, socketOpt, packsOpt, dataOpt, windowOpt, fullscreenOpt, shotOpt, shotAfterOpt, paletteOpt, viewOpt, pageOpt,
-                    editorOpt, sheetOpt, lockOpt, recordOpt, exitAfterOpt, frameStatsOpt, seedTrackOpt, panPathOpt, panLegOpt});
+                    editorOpt, sheetOpt, lockOpt, recordOpt, exitAfterOpt, frameStatsOpt, seedTrackOpt, panPathOpt, panLegOpt,
+                    noCallFetchOpt});
     cli.process(app);
 
     QSize windowSize;
@@ -504,6 +507,9 @@ int main(int argc, char* argv[]) {
     if (cli.isSet(exitAfterOpt)) QTimer::singleShot(exitAfterMs, &app, &QCoreApplication::quit);
 
     client.start();
-    fetcher.start();
+    // Dev runs (screenshots, timed or panned runs, --no-call-fetch) show the cached call and leave the
+    // live wa-creel server alone.
+    const bool devRun = !shots.isEmpty() || cli.isSet(exitAfterOpt) || cli.isSet(panPathOpt) || cli.isSet(noCallFetchOpt);
+    if (!devRun) fetcher.start();
     return app.exec();
 }

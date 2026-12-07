@@ -78,6 +78,28 @@ private slots:
         QCOMPARE(m.areasCheckedAt, a);
         QCOMPARE(m.lastCheckAt, b);
     }
+    // The ids come from the files on disk the first time, then from the last save.
+    void ids()
+    {
+        QTemporaryDir tmp;
+        const QByteArray state = readFixture("state.json"), areas = readFixture("areas.json");
+        {
+            CallStore s(tmp.path());
+            QVERIFY(!s.areaIds() && !s.stateIds());
+            QVERIFY(s.saveState(state, QString()) && s.saveAreas(areas, QString()));
+            QCOMPARE(s.stateIds()->size(), 5);
+            QCOMPARE(s.areaIds()->size(), 6);
+            QByteArray fewer = state;
+            fewer.replace("47.7675_122.4608", "47.7455_122.4396"); // a duplicate key: one area fewer
+            QVERIFY(s.saveState(fewer, QString()));
+            QCOMPARE(s.stateIds()->size(), 4);
+            QVERIFY(!s.saveAreas("junk", QString())); // a refused body keeps the ids
+            QCOMPARE(s.areaIds()->size(), 6);
+        }
+        CallStore s(tmp.path());
+        QCOMPARE(s.stateIds()->size(), 4);
+        QVERIFY(s.areaIds()->contains(QStringLiteral("47.6749_122.2167")));
+    }
 };
 
 QTEST_APPLESS_MAIN(TstCallStore)

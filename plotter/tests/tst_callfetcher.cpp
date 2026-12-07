@@ -207,6 +207,121 @@ private slots:
         QCOMPARE(changed.count(), 0);
         QCOMPARE(f.lastResult(), QStringLiteral("No change"));
     }
+    // A staging base URL with a path keeps it, with or without a trailing slash.
+    void baseUrlPathKept()
+    {
+        for (const char* base : {"https://example.test/staging", "https://example.test/staging/"}) {
+            QTemporaryDir tmp;
+            CallStore store(tmp.path());
+            FakeHttp http;
+            CallFetcher f(http, store, [&] { return clock; });
+            f.setBaseUrl(QUrl(QString::fromLatin1(base)));
+            f.updateNow();
+            QCOMPARE(http.sent[0].url.toString(), QStringLiteral("https://example.test/staging/api/onwater/state"));
+            http.answer(200, state, {{"etag", "\"e1\""}});
+            QCOMPARE(http.sent[1].url.toString(),
+                     QStringLiteral("https://example.test/staging/static/data/onwater_areas.json"));
+        }
+    }
+    // A clock set back puts the last areas check in the future: the areas are checked now, not
+    // after the clock catches up.
+    void clockBackwardChecksAreas()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        firstCheck(http, f);
+        clock = clock.addDays(-30);
+        f.updateNow();
+        http.answer(304, {});
+        QCOMPARE(http.sent.size(), size_t(4));
+        QVERIFY(http.sent[3].url.path().endsWith(QLatin1String("onwater_areas.json")));
+        http.answer(304, {});
+        QCOMPARE(store.meta().areasCheckedAt, clock);
+        f.updateNow();
+        http.answer(304, {});
+        QCOMPARE(http.sent.size(), size_t(5)); // checked now: not due again
+    }
+    // After an area rebuild a new state names ids the cached outlines lack. When the new outlines
+    // do not come (no network, or a page that is not an areas file), the old call stays: a fresh
+    // call over all-gray areas would say less than the old one.
+    void newStateDroppedWhenItsAreasFail()
+    {
+        QByteArray rebuilt = state;
+        rebuilt.replace("47.7675_122.4608", "9.9_9.9").replace("2026-10-25T22:39:13", "2026-10-25T23:39:13");
+        for (const bool html : {false, true}) {
+            QTemporaryDir tmp;
+            CallStore store(tmp.path());
+            FakeHttp http;
+            CallFetcher f(http, store, [&] { return clock; });
+            f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+            firstCheck(http, f);
+            QSignalSpy changed(&f, &CallFetcher::callChanged);
+            f.updateNow();
+            http.answer(200, rebuilt, {{"etag", "\"e2\""}});
+            QCOMPARE(http.sent.size(), size_t(4));
+            if (html) http.answer(200, "<html>oops</html>");
+            else http.answer(0, {}, {}, QStringLiteral("Host not found"), true);
+            QCOMPARE(store.state().value(), state);
+            QCOMPARE(store.meta().etag, QStringLiteral("\"e1\""));
+            QCOMPARE(store.areas().value(), areas);
+            QCOMPARE(changed.count(), 0);
+            QCOMPARE(f.lastResult(), html ? QStringLiteral("wa-creel sent a call the plotter could not read")
+                                          : QStringLiteral("Could not reach wa-creel"));
+            // The next check asks for the new state again (old ETag) and keeps it once its areas come.
+            f.updateNow();
+            QCOMPARE(http.sent[4].headers.value("If-None-Match"), QByteArray("\"e1\""));
+            http.answer(200, rebuilt, {{"etag", "\"e2\""}});
+            QByteArray newAreas = areas;
+            newAreas.replace("47.7675_122.4608", "9.9_9.9");
+            http.answer(200, newAreas, {{"last-modified", "Tue, 02 Dec 2026 00:00:00 GMT"}});
+            QCOMPARE(store.state().value(), rebuilt);
+            QCOMPARE(store.meta().etag, QStringLiteral("\"e2\""));
+            QCOMPARE(changed.count(), 1);
+        }
+    }
+    // The daily areas check failing does not drop a new state whose ids the cached areas all have.
+    void newStateKeptWhenDailyAreasFail()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        firstCheck(http, f);
+        clock = clock.addSecs(25 * 3600);
+        QByteArray next = state;
+        next.replace("2026-10-25T22:39:13", "2026-10-25T23:39:13");
+        QSignalSpy changed(&f, &CallFetcher::callChanged);
+        f.updateNow();
+        http.answer(200, next, {{"etag", "\"e2\""}});
+        http.answer(0, {}, {}, QStringLiteral("Host not found"), true);
+        QCOMPARE(store.state().value(), next);
+        QCOMPARE(store.meta().etag, QStringLiteral("\"e2\""));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(f.lastResult(), QStringLiteral("Could not reach wa-creel"));
+    }
+    // A check that needs no areas does not read the areas file again: the ids were kept when it was
+    // saved (a file changed behind the store is not seen until the next save).
+    void checkDoesNotReparseAreas()
+    {
+        QTemporaryDir tmp;
+        CallStore store(tmp.path());
+        FakeHttp http;
+        CallFetcher f(http, store, [&] { return clock; });
+        f.setBaseUrl(QUrl(QStringLiteral("https://example.test")));
+        firstCheck(http, f);
+        QFile file(tmp.path() + QStringLiteral("/areas.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("junk");
+        file.close();
+        f.updateNow();
+        http.answer(304, {});
+        QCOMPARE(http.sent.size(), size_t(3));
+        QCOMPARE(f.lastResult(), QStringLiteral("No change"));
+    }
     void timeoutErrorEndsCheck()
     {
         QTemporaryDir tmp;

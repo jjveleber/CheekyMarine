@@ -3,10 +3,12 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <QUrl>
 #include <functional>
+#include <optional>
 
 class CallStore;
 class QNetworkAccessManager;
@@ -64,6 +66,9 @@ private:
     void fetchAreas();
     void onAreas(const HttpGetter::Reply& r);
     bool areasNeeded() const;
+    bool unknownIds(const QSet<QString>& areaIds) const; // the new (else the stored) state names an id not in areaIds
+    bool keepPending(); // save the new state, if any; false when it could not be saved
+    void areasFailed(const QString& result);
     void finish(const QString& result);
 
     HttpGetter& m_http;
@@ -76,4 +81,10 @@ private:
     bool m_running = false;
     bool m_changed = false;
     QString m_stateResult; // result line for the state step, kept while areas run
+    struct Pending {
+        QByteArray body;
+        QString etag;
+        QSet<QString> ids;
+    };
+    std::optional<Pending> m_pending; // a new state, held until its areas step settles
 };

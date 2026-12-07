@@ -6,6 +6,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSet>
+#include <utility>
 
 namespace {
 constexpr qint64 kAreasEveryS = 24 * 3600;
@@ -13,10 +14,14 @@ constexpr int kTransferTimeoutMs = 30000; // a stalled hotspot must end the chec
 const QString kUnreachable = QStringLiteral("Could not reach wa-creel");
 const QString kUnreadable = QStringLiteral("wa-creel sent a call the plotter could not read");
 
+// `path` after the base URL's own path, so a staging URL with a path keeps it.
 QUrl withPath(const QUrl& base, const QString& path)
 {
     QUrl u = base;
-    u.setPath(path);
+    QString prefix = base.path();
+    if (prefix.endsWith(QLatin1Char('/')))
+        prefix.chop(1);
+    u.setPath(prefix + path);
     return u;
 }
 bool isOffline(QNetworkReply::NetworkError e)
@@ -83,6 +88,7 @@ void CallFetcher::updateNow()
     emit busyChanged();
     m_changed = false;
     m_offline = false;
+    m_pending.reset();
     QHash<QByteArray, QByteArray> h;
     const CallStore::Meta m = m_store.meta();
     if (!m.etag.isEmpty() && m_store.state())
@@ -106,46 +112,66 @@ void CallFetcher::onState(const HttpGetter::Reply& r)
         finish(kUnreachable);
         return;
     }
-    if (!m_store.saveState(r.body, QString::fromUtf8(r.headers.value("etag")))) {
-        finish(kUnreadable);
-        return;
-    }
-    m_changed = true;
     const auto st = parseCallState(r.body);
-    if (!st) { // saveState parsed the same body, so this cannot happen; do not dereference if it does
+    if (!st) {
         finish(kUnreadable);
         return;
     }
+    // Saved once its areas are settled (keepPending), so a failed areas step can drop it.
+    m_pending = Pending{r.body, QString::fromUtf8(r.headers.value("etag")),
+                        QSet<QString>(st->series.keyBegin(), st->series.keyEnd())};
     m_stateResult = QStringLiteral("New call from ") + clock12(st->generatedAt);
     fetchAreas();
 }
 
-bool CallFetcher::areasNeeded() const
+bool CallFetcher::unknownIds(const QSet<QString>& areaIds) const
 {
-    const auto areas = m_store.areas();
-    if (!areas)
-        return true;
-    const QDateTime checked = m_store.meta().areasCheckedAt;
-    if (!checked.isValid() || checked.secsTo(m_now()) > kAreasEveryS)
-        return true;
-    const auto parsedAreas = parseCallAreas(*areas);
-    const auto state = m_store.state();
-    const auto parsedState = state ? parseCallState(*state) : std::unexpected(QString());
-    if (!parsedAreas || !parsedState)
-        return !parsedAreas;
-    QSet<QString> known;
-    for (const CallArea& a : *parsedAreas)
-        known.insert(a.id);
-    for (auto it = parsedState->series.cbegin(); it != parsedState->series.cend(); ++it)
-        if (!known.contains(it.key()))
+    const QSet<QString> ids = m_pending ? m_pending->ids : m_store.stateIds().value_or(QSet<QString>());
+    for (const QString& id : ids)
+        if (!areaIds.contains(id))
             return true;
     return false;
+}
+
+bool CallFetcher::keepPending()
+{
+    if (!m_pending)
+        return true;
+    const Pending p = *std::exchange(m_pending, std::nullopt);
+    if (!m_store.saveState(p.body, p.etag))
+        return false;
+    m_changed = true;
+    return true;
+}
+
+// The areas step failed. A new state whose ids the cached outlines all have is still kept; one that
+// needed the new outlines (an area rebuild) is dropped, so the old call stays until a check gets both.
+void CallFetcher::areasFailed(const QString& result)
+{
+    const auto areaIds = m_store.areaIds();
+    if (!areaIds || unknownIds(*areaIds))
+        m_pending.reset();
+    keepPending();
+    finish(result);
+}
+
+bool CallFetcher::areasNeeded() const
+{
+    const auto areaIds = m_store.areaIds();
+    if (!areaIds)
+        return true;
+    // A clock set back puts the last check in the future (age < 0): check now rather than wait for it.
+    const QDateTime checked = m_store.meta().areasCheckedAt;
+    const qint64 age = checked.isValid() ? checked.secsTo(m_now()) : -1;
+    if (age < 0 || age > kAreasEveryS)
+        return true;
+    return unknownIds(*areaIds);
 }
 
 void CallFetcher::fetchAreas()
 {
     if (!areasNeeded()) {
-        finish(m_stateResult);
+        finish(keepPending() ? m_stateResult : kUnreadable);
         return;
     }
     QHash<QByteArray, QByteArray> h;
@@ -160,12 +186,12 @@ void CallFetcher::onAreas(const HttpGetter::Reply& r)
 {
     if (!ok(r) || (r.status != 200 && r.status != 304)) {
         m_offline = r.offline;
-        finish(kUnreachable);
+        areasFailed(kUnreachable);
         return;
     }
     if (r.status == 200) {
         if (!m_store.saveAreas(r.body, QString::fromUtf8(r.headers.value("last-modified")))) {
-            finish(kUnreadable);
+            areasFailed(kUnreadable);
             return;
         }
         m_changed = true;
@@ -173,7 +199,7 @@ void CallFetcher::onAreas(const HttpGetter::Reply& r)
     CallStore::Meta m = m_store.meta();
     m.areasCheckedAt = m_now();
     m_store.saveMeta(m);
-    finish(m_stateResult);
+    finish(keepPending() ? m_stateResult : kUnreadable);
 }
 
 void CallFetcher::finish(const QString& result)

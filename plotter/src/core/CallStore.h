@@ -1,6 +1,7 @@
 #pragma once
 #include <QByteArray>
 #include <QDateTime>
+#include <QSet>
 #include <QString>
 #include <optional>
 
@@ -18,6 +19,10 @@ public:
     std::optional<QByteArray> state() const;
     std::optional<QByteArray> areas() const;
     Meta meta() const;
+    // The area ids in each file, none when it is missing or does not parse. Parsed once and kept
+    // until this store saves that file again, so a check does not parse the files each time.
+    std::optional<QSet<QString>> areaIds() const;
+    std::optional<QSet<QString>> stateIds() const;
 
     // Return false and keep the old file when the body does not parse or cannot be written.
     bool saveState(const QByteArray& body, const QString& etag);
@@ -28,4 +33,5 @@ private:
     std::optional<QByteArray> read(const QString& name) const;
     bool write(const QString& name, const QByteArray& body) const;
     QString m_dir;
+    mutable std::optional<QSet<QString>> m_areaIds, m_stateIds;
 };

@@ -2163,6 +2163,10 @@ private slots:
         QCOMPARE(r.map.layers.value("cm-call-fill")["paint"].toObject()["fill-color"], QJsonValue("#9aa3ab"));
         QCOMPARE(r.map.layers.value("cm-call-line")["paint"].toObject()["line-color"], QJsonValue("#9aa3ab"));
         QCOMPARE(r.map.count("geojson:" + QString(OverlayIds::kCallSource)), 0);
+        // The same step again (a minute tick, a vessel update) re-sets nothing.
+        r.map.calls.clear();
+        r.ctrl->setCallStep(-1);
+        QCOMPARE(r.map.calls, QStringList());
     }
 
     // Opacity by fill, and the three night settings.

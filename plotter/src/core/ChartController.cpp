@@ -759,6 +759,7 @@ void ChartController::setCallAreas(const QJsonObject& featureCollection) {
 }
 
 void ChartController::setCallStep(int step) {
+    if (step == m_callStep) return; // every minute tick and vessel-driven change asks again
     m_callStep = step;
     if (!m_ready || !m_callAreas) return;
     const QJsonValue color = callColor(m_callStep, m_palette == QLatin1String("night"),

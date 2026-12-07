@@ -255,6 +255,24 @@ private slots:
         QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("big side"));
         QCOMPARE(s.call->areaAt(47.2, -122.985), QString());
     }
+    // The area own ship is in is kept per position; a reload with new outlines asks again.
+    void containingFollowsReload()
+    {
+        const auto areasWith = [](double lat0) {
+            return toJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("FeatureCollection")},
+                                      {QStringLiteral("features"),
+                                       QJsonArray{square(QStringLiteral("sq"), QStringLiteral("sq side"), lat0, -123.0,
+                                                         lat0 + 0.1, -122.9)}}});
+        };
+        Rig s{QByteArray(), areasWith(47.0)};
+        s.at(47.05, -122.95);
+        QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("sq side"));
+        QVERIFY(s.store->saveAreas(areasWith(48.0), QString()));
+        s.call->reload();
+        QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("Open water"));
+        QCOMPARE(s.call->areaAt(47.05, -122.95), QString());
+        QCOMPARE(s.call->areaAt(48.05, -122.95), QStringLiteral("sq"));
+    }
     void vesselMoveSignalsOnFieldChange()
     {
         Rig r;

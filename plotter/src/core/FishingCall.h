@@ -90,12 +90,15 @@ private:
     std::function<QDateTime()> m_now;
     std::optional<CallState> m_state;
     QList<CallArea> m_areas;
-    QHash<QString, Box> m_areaBoxes;   // each area's ring box, built on reload
+    QList<Box> m_boxes;                // each area's ring box, in m_areas order, built on reload
     std::optional<Box> m_view;         // the map's visible box; none = every area is in view
     std::optional<QSet<QString>> m_inView; // ids whose box meets m_view
     bool m_checkOffline = true;
     QDateTime m_chosen; // invalid while at now
     bool m_barOpen = false;
     QString m_fieldsKey;
+    // The last containing() answer: the fields ask for the same position four times per update.
+    mutable std::optional<LatLon> m_containsAt;
+    mutable const CallArea* m_contains = nullptr;
     QTimer m_tick;
 };
