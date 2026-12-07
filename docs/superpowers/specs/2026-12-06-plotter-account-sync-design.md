@@ -1,7 +1,7 @@
 # plotter: wa-creel account sync (catches, photos, tracks), design
 
 Date: 2026-12-06
-Status: builder check done (2026-12-06); awaiting owner approval
+Status: approved by owner (2026-12-06)
 Scope: project 3 of 3 in bringing wa-creel On Water to the plotter. Project 1 (fishing call) merged in PR #150, project 2 (catch log) in PR #170. This project signs the plotter in to the owner's wa-creel account and syncs with it. It touches two repos: a small function in wa-creel, and the sync client in the plotter.
 Facts: wa-creel at eb18aa1 (`firestore.rules`, `storage.rules`, `static/js/on-water/sync-core.js`, `sync.js`, `firebase-remote.js`, `auth.js`, `functions/`, `docs/superpowers/specs/2026-10-26-accounts-sync-design.md`); plotter at bbcf49e (`Catches.h`, `Tracks.h`, `CallFetcher.h`, `Settings.h`, `SettingsPage.qml`, `TracksPage.qml`, `CatchSheet.qml`).
 
