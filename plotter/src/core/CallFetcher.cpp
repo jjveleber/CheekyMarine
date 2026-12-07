@@ -115,15 +115,16 @@ void CallFetcher::onState(const HttpGetter::Reply& r)
         finish(kUnreachable);
         return;
     }
-    const auto st = parseCallState(r.body);
+    auto st = parseCallState(r.body);
     if (!st) {
         finish(kUnreadable);
         return;
     }
-    // Saved once its areas are settled (keepPending), so a failed areas step can drop it.
-    m_pending = Pending{r.body, QString::fromUtf8(r.headers.value("etag")),
-                        QSet<QString>(st->series.keyBegin(), st->series.keyEnd())};
+    // Saved once its areas are settled (keepPending), so a failed areas step can drop it. The only
+    // parse of a new call: the store keeps it and FishingCall::reload takes it from there.
     m_stateResult = QStringLiteral("New call from ") + clock12(st->generatedAt);
+    const QSet<QString> ids(st->series.keyBegin(), st->series.keyEnd());
+    m_pending = Pending{r.body, QString::fromUtf8(r.headers.value("etag")), std::move(*st), ids};
     fetchAreas();
 }
 
@@ -141,7 +142,7 @@ bool CallFetcher::keepPending()
     if (!m_pending)
         return true;
     const Pending p = *std::exchange(m_pending, std::nullopt);
-    if (!m_store.saveState(p.body, p.etag))
+    if (!m_store.saveState(p.body, p.etag, p.state))
         return false;
     m_changed = true;
     return true;

@@ -89,23 +89,21 @@ void FishingCall::reload()
         m_boxes.append(b);
     }
     m_inView = inViewIds();
-    if (const auto body = m_store.state()) {
-        if (auto state = parseCallState(*body)) {
-            m_state = std::move(*state);
-            // Ids with no outline are skipped, never drawn from a guess (spec 6.3).
-            int unknown = 0;
-            for (auto it = m_state->series.begin(); it != m_state->series.end();) {
-                if (area(it.key())) {
-                    ++it;
-                } else {
-                    it = m_state->series.erase(it);
-                    ++unknown;
-                }
+    if (auto state = m_store.parsedState()) { // the store's parse: a new call is parsed once
+        m_state = std::move(*state);
+        // Ids with no outline are skipped, never drawn from a guess (spec 6.3).
+        int unknown = 0;
+        for (auto it = m_state->series.begin(); it != m_state->series.end();) {
+            if (area(it.key())) {
+                ++it;
+            } else {
+                it = m_state->series.erase(it);
+                ++unknown;
             }
-            if (unknown > 0)
-                qInfo().noquote() << QStringLiteral("Fishing call: %1 area id(s) in the call have no outline, skipped")
-                                         .arg(unknown);
         }
+        if (unknown > 0)
+            qInfo().noquote() << QStringLiteral("Fishing call: %1 area id(s) in the call have no outline, skipped")
+                                     .arg(unknown);
     }
     emit changed();
     emit timeChanged();

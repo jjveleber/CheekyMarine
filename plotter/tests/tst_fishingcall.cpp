@@ -255,6 +255,18 @@ private slots:
         QCOMPARE(s.call->fieldValue(Field::Area), QStringLiteral("big side"));
         QCOMPARE(s.call->areaAt(47.2, -122.985), QString());
     }
+    // reload takes the store's parse of the state, not a new parse of the file.
+    void reloadReusesStoreParse()
+    {
+        Rig r;
+        QFile f(r.tmp.path() + QStringLiteral("/call/state.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("junk");
+        f.close();
+        r.call->reload();
+        QVERIFY(r.call->hasCall());
+        QCOMPARE(r.call->generated(), r.store->parsedState()->generatedAt);
+    }
     // The area own ship is in is kept per position; a reload with new outlines asks again.
     void containingFollowsReload()
     {

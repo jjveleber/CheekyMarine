@@ -1,4 +1,5 @@
 #pragma once
+#include "core/CallData.h"
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
@@ -86,6 +87,7 @@ private:
     struct Pending {
         QByteArray body;
         QString etag;
+        CallState state; // parsed once, handed to the store and from it to FishingCall
         QSet<QString> ids;
     };
     std::optional<Pending> m_pending; // a new state, held until its areas step settles

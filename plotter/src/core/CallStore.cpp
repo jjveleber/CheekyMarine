@@ -85,21 +85,32 @@ std::optional<QSet<QString>> CallStore::areaIds() const
     return m_areaIds;
 }
 
+std::optional<CallState> CallStore::parsedState() const
+{
+    if (!m_state)
+        if (const auto body = state())
+            if (auto parsed = parseCallState(*body))
+                m_state = std::move(*parsed);
+    return m_state;
+}
+
 std::optional<QSet<QString>> CallStore::stateIds() const
 {
-    if (!m_stateIds)
-        if (const auto body = state())
-            if (const auto parsed = parseCallState(*body))
-                m_stateIds = idsOf(*parsed);
-    return m_stateIds;
+    const auto s = parsedState();
+    return s ? std::optional(idsOf(*s)) : std::nullopt;
 }
 
 bool CallStore::saveState(const QByteArray& body, const QString& etag)
 {
-    const auto parsed = parseCallState(body);
-    if (!parsed || !write(kState, body))
+    auto parsed = parseCallState(body);
+    return parsed && saveState(body, etag, std::move(*parsed));
+}
+
+bool CallStore::saveState(const QByteArray& body, const QString& etag, CallState parsed)
+{
+    if (!write(kState, body))
         return false;
-    m_stateIds = idsOf(*parsed);
+    m_state = std::move(parsed);
     Meta m = meta();
     m.etag = etag;
     saveMeta(m);
