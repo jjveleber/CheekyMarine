@@ -60,7 +60,8 @@ add_library(plottercore STATIC
     src/core/CallFetcher.cpp
     src/core/HttpClient.cpp
     src/core/FishingCall.cpp
-    src/core/Catches.cpp)
+    src/core/Catches.cpp
+    src/core/Firestore.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
@@ -120,6 +121,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_httpclient tests/tst_httpclient.cpp)
     plotter_add_test(tst_fishingcall tests/tst_fishingcall.cpp)
     plotter_add_test(tst_catches tests/tst_catches.cpp)
+    plotter_add_test(tst_firestore tests/tst_firestore.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
