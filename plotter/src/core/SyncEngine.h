@@ -1,0 +1,121 @@
+#pragma once
+#include "core/AccountSession.h"
+#include "core/HttpClient.h"
+#include <QByteArray>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QUrl>
+#include <array>
+#include <functional>
+
+class Settings;
+class CatchStore;
+class CatchLog;
+class SyncStore;
+class TrackStore;
+
+// Runs the account sync passes on the main thread (spec 6.2): user touch, device touch, user pull,
+// catches, photos, track push, track pull. Each step is a member that takes a continuation. A failed
+// touch ends the pass; a failure in a later step is recorded and the pass goes on.
+class SyncEngine : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged) // "Last sync: 2:20 PM", "Offline", or the last error in plain words
+    Q_PROPERTY(int pending READ pending NOTIFY statusChanged)
+public:
+    static constexpr int kPeriodMs = 15 * 60 * 1000;
+    static constexpr int kEditDelayMs = 2000;
+    static constexpr int kBackoffFirstS = 60;
+    static constexpr int kBackoffMaxS = 900;
+
+    SyncEngine(AccountSession& account, HttpClient& http, SyncStore& sync, CatchStore& catches, CatchLog& log,
+        TrackStore& tracks, Settings& settings, QString photoDir, std::function<qint64()> nowMs, QObject* parent = nullptr);
+
+    bool running() const { return m_running; }
+    QString status() const { return m_status; }
+    int pending() const;
+
+    Q_INVOKABLE void syncNow();
+    // Runs a pass after delayMs. Coalesces: the earliest request wins. During a pass it queues exactly one more.
+    void schedule(int delayMs);
+
+    // trackClearedBefore (epoch ms) as the user doc touch last read it; 0 when new or never read.
+    qint64 trackClearedBefore() const { return m_trackClearedBefore; }
+
+    // Test seams. The delay the next scheduled pass was set for, -1 when none is waiting.
+    int pendingDelayMs() const { return m_nextDelayMs; }
+    // The 15 minute timer's interval while it runs, -1 when stopped.
+    int periodicIntervalMs() const { return m_periodic.isActive() ? m_periodic.interval() : -1; }
+    // What the scheduled timer does when it fires.
+    void triggerScheduled();
+
+signals:
+    void statusChanged();
+    void phoneTracksChanged();
+    void photosChanged();
+
+private:
+    // How one step ended. Ended: the account session is gone, the pass stops without a word.
+    struct StepResult {
+        enum Kind { Ok, Failed, Offline, Ended } kind = Ok;
+        QString error;
+    };
+    using Done = std::function<void(StepResult)>;
+    struct Answer {
+        enum Kind { Replied, Offline, Failed, Ended } kind = Replied;
+        HttpGetter::Reply reply;
+        QString error;
+    };
+    using Got = std::function<void(const Answer&)>;
+    struct StepDef {
+        void (SyncEngine::*run)(Done);
+        bool fatal;
+    };
+
+    static const std::array<StepDef, 7>& steps();
+    void startPass();
+    void runStep(int index);
+    void stepDone(int index, const StepResult& r);
+    void finishPass();
+    void setStatus(const QString& s);
+    void failBackoff();
+
+    // One Firestore call with the account headers; one retry after a 401.
+    void call(const QByteArray& method, const QUrl& url, const QByteArray& body, Got got, bool retried = false);
+    QString docs() const; // https://firestore.googleapis.com/v1/projects/{id}/databases/(default)/documents
+    QString docName(const QString& rel) const; // projects/{id}/databases/(default)/documents/{rel}
+    QString userPath() const { return QStringLiteral("users/") + m_account.uid(); }
+    static StepResult fromAnswer(const Answer& a);
+
+    void touchUser(Done done);
+    void touchDevice(Done done);
+    void pullUser(Done done);
+    void syncCatches(Done done);
+    void fetchPhotos(Done done);
+    void pushTracks(Done done);
+    void pullTracks(Done done);
+
+    AccountSession& m_account;
+    HttpClient& m_http;
+    SyncStore& m_sync;
+    CatchStore& m_catches;
+    CatchLog& m_log;
+    TrackStore& m_tracks;
+    Settings& m_settings;
+    QString m_photoDir;
+    std::function<qint64()> m_now;
+
+    QTimer m_next;     // one shot: the scheduled pass
+    QTimer m_periodic; // every 15 minutes while signed in
+    int m_nextDelayMs = -1;
+    int m_backoffS = kBackoffFirstS;
+    bool m_running = false;
+    bool m_queued = false;
+    bool m_deviceTouched = false;
+    qint64 m_trackClearedBefore = 0;
+    QString m_status;
+    bool m_failedOffline = false, m_failedOther = false;
+    QString m_error;
+    bool m_ended = false;
+};

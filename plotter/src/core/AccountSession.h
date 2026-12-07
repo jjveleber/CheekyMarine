@@ -28,6 +28,7 @@ public:
     QString verificationUrl() const { return m_verificationUrl; }
     QString message() const { return m_message; }
     QString uid() const { return m_uid; }
+    const AccountTarget* target() const { return m_target; }
 
     // Signs out first when signed in to a different project. The pointer must outlive the session.
     void setTarget(const AccountTarget* t);
