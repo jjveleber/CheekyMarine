@@ -1,5 +1,6 @@
 #include "core/StyleLoader.h"
 #include <QDir>
+#include <QJsonArray>
 #include <QJsonValue>
 #include <QStringList>
 
@@ -51,5 +52,20 @@ std::expected<QJsonObject, QString> rewriteStyle(QJsonObject style, const QStrin
         style[QStringLiteral("glyphs")] =
             QStringLiteral("file://") + packDir + QStringLiteral("/glyphs/{fontstack}/{range}.pbf");
     }
+    return style;
+}
+
+QJsonObject skipPointsInLineLayers(QJsonObject style) {
+    const QJsonArray guard{QStringLiteral("!="), QJsonArray{QStringLiteral("geometry-type")}, QStringLiteral("Point")};
+    QJsonArray layers = style.value(QStringLiteral("layers")).toArray();
+    for (auto it = layers.begin(); it != layers.end(); ++it) {
+        QJsonObject layer = it->toObject();
+        if (layer.value(QStringLiteral("type")).toString() != QLatin1String("line")) continue;
+        const QJsonValue filter = layer.value(QStringLiteral("filter"));
+        layer[QStringLiteral("filter")] =
+            filter.isUndefined() || filter.isNull() ? guard : QJsonArray{QStringLiteral("all"), guard, filter};
+        *it = layer;
+    }
+    style[QStringLiteral("layers")] = layers;
     return style;
 }

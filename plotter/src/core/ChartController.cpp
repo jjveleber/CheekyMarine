@@ -120,7 +120,9 @@ std::expected<QJsonObject, QString> readStyle(const QString& mode, const QString
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject())
         return std::unexpected(QStringLiteral("bad JSON: ") + err.errorString());
-    return rewriteStyle(doc.object(), packDir, sourceFiles);
+    auto style = rewriteStyle(doc.object(), packDir, sourceFiles);
+    if (!style) return style;
+    return skipPointsInLineLayers(*style);
 }
 
 // The day, dusk and night `mode` styles of `packDir`, keyed by styleName, each read, rewritten and

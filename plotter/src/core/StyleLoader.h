@@ -16,3 +16,8 @@ std::expected<QString, QString> tileUrl(const QString& absMbtilesPath);
 // tileUrl(sourceFiles[name]), and a name missing from `sourceFiles` is an error.
 std::expected<QJsonObject, QString> rewriteStyle(QJsonObject style, const QString& packDir,
                                                  const QHash<QString, QString>& sourceFiles);
+
+// Adds ["!=", ["geometry-type"], "Point"] to the filter of every line layer (["all", that, filter]
+// when it has one). The packs' coalne and hazard source layers hold point features, which a line
+// layer cannot draw: MapLibre warns "Invalid geometry in line layer" (#153). Other layers are unchanged.
+QJsonObject skipPointsInLineLayers(QJsonObject style);

@@ -138,6 +138,37 @@ private slots:
         QVERIFY(!r->contains("sprite"));
         QCOMPARE(r->value("glyphs").toString(), QStringLiteral("file:///p/charts/glyphs/{fontstack}/{range}.pbf"));
     }
+    // #153: the packs' coalne and hazard source layers hold point features, which a line layer cannot
+    // draw (MapLibre warns "Invalid geometry in line layer"). Every line layer leaves points out.
+    void lineLayersSkipPoints() {
+        const QJsonObject in = load("nav-day");
+        const QJsonArray before = in["layers"].toArray();
+        const QJsonArray after = skipPointsInLineLayers(in)["layers"].toArray();
+        QCOMPARE(after.size(), before.size());
+        const QJsonArray guard{"!=", QJsonArray{"geometry-type"}, "Point"};
+        int lines = 0, bare = 0;
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            const QJsonObject b = before[i].toObject(), a = after[i].toObject();
+            if (b["type"].toString() != "line") {
+                QCOMPARE(a, b);
+                continue;
+            }
+            ++lines;
+            QJsonObject rest = a;
+            rest.remove("filter");
+            QJsonObject restBefore = b;
+            restBefore.remove("filter");
+            QCOMPARE(rest, restBefore);
+            if (!b.contains("filter")) {
+                ++bare;
+                QCOMPARE(a["filter"], QJsonValue(guard));
+            } else {
+                QCOMPARE(a["filter"], QJsonValue(QJsonArray{"all", guard, b["filter"]}));
+            }
+        }
+        QVERIFY(lines > 0);
+        QVERIFY(bare > 0); // coalne and hazard-outline have no filter
+    }
     void noGlyphsPassesThrough() {
         QJsonObject s = load("nav-day");
         s.remove("glyphs");

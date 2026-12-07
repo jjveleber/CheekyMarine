@@ -771,7 +771,7 @@ private slots:
         QCOMPARE(inUse(*r.ctrl), (QStringList{"charts san-juan 1.1.0", "bathy puget-north 1.0.0"}));
         r.map.loaded();
         // the one drawn charts pack has {0, 4}: the other pack's 3.6 is not on screen
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],4])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],4])"));
         r.ctrl->setMode("fish");
         QCOMPARE(srcUrl(r.map.styles[1], "bathy"), "mbtiles://" + r.packsDir() + "/bathy-puget-north-1.0.0/bathy.mbtiles");
         QCOMPARE(encUrl(r.map.styles[1]), "mbtiles://" + newest + "/enc.mbtiles");
@@ -913,7 +913,7 @@ private slots:
         QCOMPARE(r.ctrl->packModes(), modes("merged", "single"));
         r.map.loaded();
         // kValdco alone would give 3.6
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],2])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],2])"));
     }
 
     void stylesFromNewestMemberOnDisk() {
@@ -1020,7 +1020,7 @@ private slots:
         r.make();
         r.map.loaded();
         // puget-north alone would give 3.6; the union {0, 0.9, 1.8, 2, 3.6, ...} gives 2
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],2])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],2])"));
         QCOMPARE(r.ctrl->minZoom(), 6.0);
         QCOMPARE(r.ctrl->maxZoom(), 18.0);
         QCOMPARE(r.ctrl->legend().size(), 3); // Blds/type, Sand/type, Blds/kind2
@@ -1090,7 +1090,28 @@ private slots:
         QVERIFY(r.map.sources.isEmpty()); // nothing runtime before the style has loaded
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety"),
+                 json(R"(["all",["!=",["geometry-type"],"Point"],["==",["to-number",["get","VALDCO"]],3.6]])"));
+    }
+
+    // #153: the loaded style's line layers leave point features out, also after a depth change.
+    void lineLayersSkipPointFeatures() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        const QJsonValue guard = json(R"(["!=",["geometry-type"],"Point"])");
+        int lines = 0;
+        for (const QJsonValue& l : r.map.styles.last()["layers"].toArray()) {
+            if (l["type"].toString() != "line") continue;
+            ++lines;
+            const QJsonValue f = l["filter"];
+            QVERIFY2(f == guard || (f.isArray() && f[0] == QJsonValue("all") && f[1] == guard),
+                     qPrintable(l["id"].toString()));
+        }
+        QVERIFY(lines > 0);
+        QVERIFY(r.settings->setDepths(1.5, 4.0, 12.0));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[1], guard);
     }
 
     void depthChangeReappliesWithoutReload() {
@@ -1102,7 +1123,8 @@ private slots:
         QVERIFY(r.settings->setDepths(1.5, 4.0, 12.0));
         QVERIFY(r.map.calls.filter(QRegularExpression("^filter:")).size() > 0);
         QCOMPARE(r.map.count("style"), 0);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],5])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety"),
+                 json(R"(["all",["!=",["geometry-type"],"Point"],["==",["to-number",["get","VALDCO"]],5]])"));
         QCOMPARE(r.map.filters.value("depare-vshallow"), json(R"(["<",["to-number",["get","DRVAL1"]],1.5])"));
     }
 
@@ -1132,7 +1154,7 @@ private slots:
         QVERIFY(r.ctrl->fishAvailable());
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
     }
 
     // The only charts pack refused: nothing is loaded and nothing crashes.
@@ -1227,7 +1249,7 @@ private slots:
         QVERIFY(r.map.sources.isEmpty()); // the reload dropped them
         r.map.loaded();
         CHECK_OVERLAYS(r.map);
-        QCOMPARE(r.map.filters.value("depcnt-safety"), json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
+        QCOMPARE(r.map.filters.value("depcnt-safety")[2], json(R"(["==",["to-number",["get","VALDCO"]],3.6])"));
     }
 
     void reentrantStyleLoaded() {
