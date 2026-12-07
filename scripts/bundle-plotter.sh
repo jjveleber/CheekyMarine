@@ -42,6 +42,7 @@ PLUGINS=(
     imageformats/libqsvg.so
     imageformats/libqjpeg.so
     iconengines/libqsvgicon.so
+    tls/libqopensslbackend.so
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
 )
@@ -131,7 +132,9 @@ for f in "$b"/lib/*; do
     basename "$f" | grep -Eq "$LIB_ALLOW" || die "lib/$(basename "$f") is not in the lib allowlist"
 done
 
-# DEPS: every NEEDED soname that lib/ does not provide.
+# DEPS: every NEEDED soname that lib/ does not provide. The OpenSSL TLS backend in plugins/tls/ also
+# dlopens the system libssl.so.3 and libcrypto.so.3 at runtime (package libssl3); they are not NEEDED
+# entries, so they are not listed here and are not bundled.
 (cd "$b" && find bin lib plugins qml -type f -name '*.so*' -o -type f -path 'bin/cheekyplotter') \
     | while read -r f; do readelf -d "$b/$f" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p'; done \
     | LC_ALL=C sort -u | while read -r so; do [ -e "$b/lib/$so" ] || echo "$so"; done > "$b/DEPS"

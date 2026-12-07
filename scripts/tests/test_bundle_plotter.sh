@@ -11,7 +11,8 @@
 #   (e) share/icons/hicolor/scalable/apps/cheekyplotter.svg is byte-identical to
 #       plotter/assets/cheekyplotter.svg, and in each container, after (d) so (d) still sees only
 #       CM_APT_PACKAGES, librsvg2-bin is added and rsvg-convert renders it to a non-empty 256x256 PNG,
-#       as GNOME's librsvg must.
+#       as GNOME's librsvg must,
+#   (f) plugins/tls/libqopensslbackend.so is in the bundle (HTTPS needs a Qt TLS backend).
 # Exit 0 when every check passes; otherwise print each failure and exit 1.
 set -euo pipefail
 
@@ -84,6 +85,13 @@ if cmp -s "$b/share/icons/hicolor/scalable/apps/cheekyplotter.svg" "$root/plotte
     ok "(e) icon"
 else
     bad "(e) icon missing or differs from plotter/assets/cheekyplotter.svg"
+fi
+
+# (f) the Qt TLS backend, so HTTPS works
+if [ -f "$b/plugins/tls/libqopensslbackend.so" ]; then
+    ok "(f) plugins/tls/libqopensslbackend.so"
+else
+    bad "(f) plugins/tls/libqopensslbackend.so is not in the bundle"
 fi
 
 # (c) RPATH

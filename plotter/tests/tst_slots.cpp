@@ -1,3 +1,4 @@
+#include <QDateTime>
 #include "core/Settings.h"
 #include "core/Slots.h"
 #include "core/Store.h"
@@ -70,9 +71,21 @@ private slots:
         QCOMPARE(fieldLabel(Field::Depth), QStringLiteral("Depth"));
         QCOMPARE(fieldLabel(Field::WaterTemp), QStringLiteral("Water temp"));
         const QVariantList c = fieldChoices();
-        QCOMPARE(c.size(), 9);
+        QCOMPARE(c.size(), 12);
         QCOMPARE(c.at(1).toMap().value("name").toString(), QStringLiteral("sog"));
         QCOMPARE(c.at(1).toMap().value("label").toString(), QStringLiteral("SOG"));
+    }
+
+    void cellChoicesExcludeCall() {
+        const QStringList call{"area", "call", "bspd"};
+        QStringList cells, all;
+        for (const QVariant& v : fieldChoices(false)) cells << v.toMap().value("name").toString();
+        for (const QVariant& v : fieldChoices()) all << v.toMap().value("name").toString();
+        QCOMPARE(cells.size(), 9);
+        for (const QString& n : call) {
+            QVERIFY(!cells.contains(n));
+            QVERIFY(all.contains(n));
+        }
     }
 
     // The formatted and unit texts the slot and cell models show follow the vessel and the unit settings.
@@ -130,8 +143,9 @@ private slots:
     // sample counts characters: digits share one advance width in the digit font).
     void widestSamples() {
         VesselState s;
-        s.t = 86399;
-        s.gnssTime = 86399;
+        // 12:59:59 PM local: the widest 12-hour reading, whatever the time zone.
+        s.t = QDateTime(QDate(2026, 1, 1), QTime(12, 59, 59)).toSecsSinceEpoch();
+        s.gnssTime = s.t;
         s.depthM = 9999 * 0.3048;
         s.sogMs = 99.9 * 1852.0 / 3600.0;
         s.stwMs = s.sogMs;

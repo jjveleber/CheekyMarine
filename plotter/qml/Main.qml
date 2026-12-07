@@ -17,6 +17,8 @@ ApplicationWindow {
     required property QtObject draft              // ViewDraft: the shown view
     required property QtObject touchLock          // TouchLock
     required property QtObject tracksController   // TracksController
+    property QtObject call: null                  // FishingCall (null: no fishing call UI)
+    property QtObject fetcher: null               // CallFetcher (null: no Fishing call block in Settings)
     // home, view (the shown view), tracks, settings or about
     property string page: "view"
     property bool legendOpen: false // dev option --sheet legend
@@ -134,7 +136,14 @@ ApplicationWindow {
     }
     Connections {
         target: root.views
-        function onCurrentIdChanged() { root.showCurrentView() }
+        function onCurrentIdChanged() {
+            root.showCurrentView()
+            // Every view switch starts at now, with a tap-mode bar closed.
+            if (root.call) {
+                if (!chartPage.callBarAlways) root.call.barOpen = false
+                root.call.backToNow()
+            }
+        }
     }
     // A chart switch in the Setup sheet applies at once.
     Connections {
@@ -201,6 +210,7 @@ ApplicationWindow {
                     chartMap: root.chartMap
                     draft: root.draft
                     settings: root.settings
+                    call: root.call
                     rightInset: tabBar.width
                     barInset: root.width - tabBar.x
                     barShown: tabBar.shown
@@ -249,6 +259,8 @@ ApplicationWindow {
             }
             SettingsPage {
                 settings: root.settings
+                call: root.call
+                fetcher: root.fetcher
                 rightInset: tabBar.width
                 onShowAbout: root.page = "about"
             }

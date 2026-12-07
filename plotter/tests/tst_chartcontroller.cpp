@@ -56,6 +56,7 @@ public:
     QSet<QString> images;
     QHash<QString, QImage> imageData;   // last image added per id
     QHash<QString, QJsonObject> layers; // runtime layers added since the last style load
+    QHash<QString, QString> layerBefore; // runtime layer id -> the beforeId it was added with
     QList<Camera> cameras;
     QRectF bounds{-122.6, 47.8, 0.8, 0.4}; // x west, y south, width, height (Puget Sound, no BC)
 
@@ -70,6 +71,7 @@ public:
         sources.clear();
         images.clear();
         layers.clear();
+        layerBefore.clear();
         if (syncStyleLoaded) emit styleLoaded();
     }
     void setLayerFilter(const QString& layer, const QJsonValue& filter) override {
@@ -99,10 +101,13 @@ public:
         images << id;
         imageData[id] = image;
     }
-    void addLayer(const QJsonObject& layer) override {
+    void addLayer(const QJsonObject& layer, const QString& beforeId) override {
         const QString id = layer["id"].toString();
         calls << "layer:" + id;
-        layerIds << id;
+        const auto at = layerIds.indexOf(beforeId);
+        if (beforeId.isEmpty() || at < 0) layerIds << id;
+        else layerIds.insert(at, id);
+        layerBefore[id] = beforeId;
         layerSrc[id] = layer["source"].toString();
         layers[id] = layer;
     }
@@ -120,6 +125,9 @@ public:
     }
     QPointF toScreen(double lat, double lon) const override {
         return {(lon + 122.23) * 10000.0 + 512, (47.98 - lat) * 10000.0 + 300};
+    }
+    LatLon toCoordinate(QPointF px) const override {
+        return {47.98 - (px.y() - 300) / 10000.0, (px.x() - 512) / 10000.0 - 122.23};
     }
 
     // A null value resets the property to the style default (removes it).
@@ -2104,6 +2112,163 @@ private slots:
             QVERIFY2(r.map.images.contains(id), qPrintable(id));
             QCOMPARE(r.map.imageData.value(id).pixelColor(4, 4).rgb(), QColor(0xc0, 0, 0).rgb());
         }
+    }
+    // One area with scores for six steps; step 2 has none.
+    static QJsonObject callAreas() {
+        const QJsonArray ring{QJsonArray{-122.3, 47.9}, QJsonArray{-122.2, 47.9}, QJsonArray{-122.2, 48.0},
+                              QJsonArray{-122.3, 47.9}};
+        const QJsonObject f{{"type", "Feature"},
+                            {"geometry", QJsonObject{{"type", "Polygon"}, {"coordinates", QJsonArray{ring}}}},
+                            {"properties", QJsonObject{{"id", "a1"}, {"s", QJsonArray{0.2, 0.5, -1, 0.9, 0.1, 0.7}}}}};
+        return {{"type", "FeatureCollection"}, {"features", QJsonArray{f}}};
+    }
+    static QStringList callLayerIds() { return {"cm-call-fill", "cm-call-line", "cm-call-sel"}; }
+
+    // The call layers go below the style's seabed-cmecs layer, in nav and fish.
+    void callLayersBeforeSeabed() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.ctrl->setCallAreas(callAreas());
+        r.map.loaded();
+        QCOMPARE(r.map.sources.value(OverlayIds::kCallSource), callAreas());
+        for (const QString& id : callLayerIds()) QCOMPARE(r.map.layerBefore.value(id), QStringLiteral("seabed-cmecs"));
+        const auto seabed = r.map.layerIds.indexOf("seabed-cmecs");
+        QCOMPARE(r.map.layerIds.mid(seabed - 3, 3), callLayerIds());
+        r.ctrl->setMode("fish");
+        r.map.loaded();
+        QVERIFY(spriteOf(r.map.styles.last()).endsWith("/sprites/fish"));
+        for (const QString& id : callLayerIds()) QCOMPARE(r.map.layerBefore.value(id), QStringLiteral("seabed-cmecs"));
+    }
+
+    // A step change re-sets only the fill and line colors with the new step; the source is not rebuilt.
+    void callStepChangesPaintOnly() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.ctrl->setCallAreas(callAreas());
+        r.map.loaded();
+        r.map.calls.clear();
+        r.ctrl->setCallStep(5);
+        QCOMPARE(r.map.calls, (QStringList{"paint:cm-call-fill:fill-color", "paint:cm-call-line:line-color"}));
+        // no raw strings here: moc misreads a "#" inside one
+        // A step past the end of a feature's scores is grey, not an expression error (black fill).
+        const QJsonValue want = json("[\"case\", [\">=\", 5, [\"length\", [\"get\", \"s\"]]], \"#9aa3ab\","
+                                     "[\"<\", [\"at\", 5, [\"get\", \"s\"]], 0], \"#9aa3ab\","
+                                     "[\"interpolate\", [\"linear\"], [\"at\", 5, [\"get\", \"s\"]], 0, \"#5b6b7b\", 0.1, \"#f08c3c\","
+                                     "0.25, \"#f0c34c\", 0.5, \"#a8d94c\", 0.75, \"#35d07f\", 1, \"#5effa8\"]]");
+        QCOMPARE(r.map.layers.value("cm-call-fill")["paint"].toObject()["fill-color"], want);
+        QCOMPARE(r.map.layers.value("cm-call-line")["paint"].toObject()["line-color"], want);
+        r.ctrl->setCallStep(-1);
+        QCOMPARE(r.map.layers.value("cm-call-fill")["paint"].toObject()["fill-color"], QJsonValue("#9aa3ab"));
+        QCOMPARE(r.map.layers.value("cm-call-line")["paint"].toObject()["line-color"], QJsonValue("#9aa3ab"));
+        QCOMPARE(r.map.count("geojson:" + QString(OverlayIds::kCallSource)), 0);
+    }
+
+    // Opacity by fill, and the three night settings.
+    void callNightModes() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.ctrl->setCallAreas(callAreas());
+        r.ctrl->setCallStep(1);
+        r.map.loaded();
+        const auto paint = [&](const char* layer, const char* prop) -> QJsonValue {
+            return r.map.layers.value(layer)["paint"].toObject()[prop];
+        };
+        const auto vis = [&](const char* layer) {
+            return r.map.layers.value(layer)["layout"].toObject()["visibility"].toString();
+        };
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}, {"fill", "strong"}, {"night", "dim"}});
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.85);
+        QCOMPARE(paint("cm-call-line", "line-opacity").toDouble(), 1.0);
+        QCOMPARE(paint("cm-call-line", "line-width").toDouble(), 1.5);
+        QCOMPARE(paint("cm-call-sel", "line-width").toDouble(), 4.0);
+        QCOMPARE(paint("cm-call-sel", "line-color").toString(), QStringLiteral("#000000"));
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}, {"fill", "light"}, {"night", "dim"}});
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.35);
+        r.ctrl->setPalette("dusk");
+        r.map.loaded();
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.35);
+        QCOMPARE(paint("cm-call-sel", "line-color").toString(), QStringLiteral("#e0e0e0"));
+        r.ctrl->setPalette("night");
+        r.map.loaded();
+        // dim: real colors at 0.45 x the day opacity, outlines at half opacity, night grey
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.45 * 0.35);
+        QCOMPARE(paint("cm-call-line", "line-opacity").toDouble(), 0.5);
+        QCOMPARE(paint("cm-call-sel", "line-color").toString(), QStringLiteral("#c00000"));
+        QCOMPARE(paint("cm-call-fill", "fill-color").toArray().at(2), QJsonValue("#1a0000"));
+        for (const QString& id : callLayerIds())
+            QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("visible"));
+        // red strength
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}, {"fill", "light"}, {"night", "red"}});
+        const QJsonValue red = json("[\"case\", [\">=\", 1, [\"length\", [\"get\", \"s\"]]], \"#1a0000\","
+                                    "[\"<\", [\"at\", 1, [\"get\", \"s\"]], 0], \"#1a0000\","
+                                    R"(["rgba", 255, ["*", 40, ["at", 1, ["get", "s"]]], 0,)"
+                                    R"(["+", 0.12, ["*", 0.6, ["at", 1, ["get", "s"]]]]]])");
+        QCOMPARE(paint("cm-call-fill", "fill-color"), red);
+        QCOMPARE(paint("cm-call-line", "line-color"), red);
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 1.0);
+        // hide
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}, {"fill", "light"}, {"night", "hide"}});
+        QCOMPARE(vis("cm-call-fill"), QStringLiteral("none"));
+        QCOMPARE(vis("cm-call-line"), QStringLiteral("none"));
+        QCOMPARE(vis("cm-call-sel"), QStringLiteral("none"));
+        // back to day: hide applies only at night
+        r.ctrl->setPalette("day");
+        r.map.loaded();
+        QCOMPARE(vis("cm-call-fill"), QStringLiteral("visible"));
+        QCOMPARE(paint("cm-call-fill", "fill-opacity").toDouble(), 0.35);
+    }
+
+    // A palette change re-adds the call source and layers once, with the selection kept.
+    void callSurvivesStyleReload() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.ctrl->setCallAreas(callAreas());
+        QCOMPARE(r.map.count("geojson:cm-call"), 1);
+        for (const QString& id : callLayerIds()) QCOMPARE(r.map.count("layer:" + id), 1);
+        r.ctrl->setCallSelected("a1");
+        r.map.calls.clear();
+        r.ctrl->setPalette("night");
+        r.map.loaded();
+        QCOMPARE(r.map.count("geojson:cm-call"), 1);
+        for (const QString& id : callLayerIds()) QCOMPARE(r.map.count("layer:" + id), 1);
+        QCOMPARE(r.map.sources.value("cm-call"), callAreas());
+        QCOMPARE(r.map.layers.value("cm-call-sel")["filter"], json(R"(["==", ["get", "id"], "a1"])"));
+        // the runtime overlays stay on top of the call layers
+        QCOMPARE(r.map.layerIds.mid(r.map.layerIds.size() - 8),
+                 QStringList({"cm-tracks-line", "cm-track-active-line", "cm-ais-vector", "cm-ais-icon", "cm-own-heading",
+                              "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
+    }
+
+    // Call off, or areas hidden, hides all three layers.
+    void callOffHides() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.ctrl->setCallAreas(callAreas());
+        r.map.loaded();
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "show"}});
+        for (const QString& id : callLayerIds())
+            QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("visible"));
+        r.ctrl->setCallStyle({{"on", false}});
+        for (const QString& id : callLayerIds())
+            QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("none"));
+        r.ctrl->setCallStyle({{"on", true}, {"areas", "hide"}});
+        for (const QString& id : callLayerIds())
+            QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("none"));
+    }
+
+    void coordinateAtRoundTrip() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        const QVariantMap c = r.ctrl->coordinateAt(r.map.toScreen(47.95, -122.31));
+        QVERIFY(std::abs(c.value("lat").toDouble() - 47.95) < 1e-6);
+        QVERIFY(std::abs(c.value("lon").toDouble() + 122.31) < 1e-6);
     }
 };
 
