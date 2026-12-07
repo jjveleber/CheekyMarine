@@ -19,6 +19,7 @@ ApplicationWindow {
     required property QtObject tracksController   // TracksController
     property QtObject call: null                  // FishingCall (null: no fishing call UI)
     property QtObject fetcher: null               // CallFetcher (null: no Fishing call block in Settings)
+    property QtObject catchLog: null              // CatchLog (null: no fish button, catch sheet or pin taps)
     // home, view (the shown view), tracks, settings or about
     property string page: "view"
     property bool legendOpen: false // dev option --sheet legend
@@ -110,7 +111,14 @@ ApplicationWindow {
         if (wasNew && root.views.indexOf(root.idBeforeNew) >= 0) root.views.currentId = root.idBeforeNew
         root.page = "home"
     }
-    Component.onCompleted: showCurrentView()
+    Component.onCompleted: {
+        showCurrentView()
+        // Dev aid --sheet catch: the newest catch's sheet, if there is one.
+        if (root.sheet === "catch" && root.catchLog) {
+            const id = root.catchLog.newestId()
+            if (id !== "") chartPage.openCatch(id)
+        }
+    }
     // Dev aid for the --editor and --sheet options only; no user path uses it. The 300 ms is a fixed
     // delay that lets the first view load and lay out before the editor opens, so a sheet takes the
     // right half (the splash covers it for its first 5 s).
@@ -211,6 +219,7 @@ ApplicationWindow {
                     draft: root.draft
                     settings: root.settings
                     call: root.call
+                    catchLog: root.catchLog
                     rightInset: tabBar.width
                     barInset: root.width - tabBar.x
                     barShown: tabBar.shown

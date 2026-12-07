@@ -232,7 +232,8 @@ void ViewDraft::setSlot(const QString& slotId, bool on, const QString& field, do
 QVariantMap ViewDraft::call() const {
     const ViewCall& c = m_view.call;
     return {{"on", c.on},         {"areas", c.areas},         {"fill", c.fill}, {"night", c.night},
-            {"bar", c.bar},       {"barMode", c.barMode},     {"barCounts", c.barCounts}, {"chip", c.chip}};
+            {"bar", c.bar},       {"barMode", c.barMode},     {"barCounts", c.barCounts}, {"chip", c.chip},
+            {"catches", c.catches}};
 }
 
 void ViewDraft::setCall(const QString& key, const QVariant& value) {

@@ -59,6 +59,7 @@ private slots:
     void callRoundTrip() {
         View v = ::shippedViews(5)[0];
         v.call = ViewCall{true, "hide", "strong", "red", "top", "always", "off", "stale"};
+        v.call.catches = "hide";
         const View back = viewFromJson(viewToJson(v));
         QCOMPARE(back.call, v.call);
         QCOMPARE(back, v);
@@ -74,6 +75,7 @@ private slots:
         QCOMPARE(fish.call.barMode, QStringLiteral("tap"));
         QCOMPARE(fish.call.barCounts, QStringLiteral("on"));
         QCOMPARE(fish.call.chip, QStringLiteral("always"));
+        QCOMPARE(fish.call.catches, QStringLiteral("show"));
         QVERIFY(!viewFromJson(parse(R"({"id":"shipped-nav"})")).call.on);
         QVERIFY(!viewFromJson(parse(R"({"id":"mine"})")).call.on);
         QVERIFY(::shippedViews(5)[1].call.on);
@@ -82,10 +84,11 @@ private slots:
     }
 
     void callBadValues() {
-        const View v = viewFromJson(parse(R"({"id":"a","call":{"on":true,"fill":"huge","bar":"left","tint":"x"}})"));
+        const View v = viewFromJson(parse(R"({"id":"a","call":{"on":true,"fill":"huge","bar":"left","catches":"maybe","tint":"x"}})"));
         QVERIFY(v.call.on);
         QCOMPARE(v.call.fill, QStringLiteral("medium"));
         QCOMPARE(v.call.bar, QStringLiteral("bottom"));
+        QCOMPARE(v.call.catches, QStringLiteral("show"));
         const QJsonObject back = viewToJson(v).value("call").toObject();
         QCOMPARE(back.value("tint").toString(), QStringLiteral("x"));
         QCOMPARE(back.value("fill").toString(), QStringLiteral("medium"));

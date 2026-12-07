@@ -97,6 +97,38 @@ QImage cogTip(double lengthPx, const OverlayColours& c) {
     return img;
 }
 
+// wa-creel's fish (FISH_PATH, a 30 x 18 box) scaled to lengthPx long, centered on a square canvas:
+// magenta with a white outline, the same in every palette (the layer dims it at night).
+QImage fish(double lengthPx, double outlinePx) {
+    const int len = std::max(8, int(std::lround(lengthPx)));
+    const double s = len / 30.0;
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill); // the body and tail overlap at the join: no hole there
+    path.moveTo(2, 9);
+    path.cubicTo(6, 2.5, 17, 1.5, 22.5, 9);
+    path.cubicTo(17, 16.5, 6, 15.5, 2, 9);
+    path.closeSubpath();
+    path.moveTo(22, 9);
+    path.lineTo(29, 3);
+    path.lineTo(29, 15);
+    path.closeSubpath();
+    QImage img(len, len, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.translate(0, (len - 18 * s) / 2.0);
+    p.scale(s, s);
+    // The white stroke is twice the outline and the fill covers its inner half, so the outline lies
+    // wholly outside the shape and stays visibly white.
+    p.setPen(QPen(Qt::white, 2 * outlinePx / s, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::white);
+    p.drawPath(path);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor("#e0119d"));
+    p.drawPath(path);
+    return img;
+}
+
 QImage triangle(double lengthPx, double outlinePx, const OverlayColours& colours, bool filled) {
     const int len = std::max(6, int(std::lround(lengthPx)));
     const double c = len / 2.0, m = outlinePx;
@@ -119,5 +151,6 @@ QHash<QString, QImage> chartIcons(double pxPerMm, const QString& palette) {
         {OverlayIds::kAisImageB, triangle(4.5 * pxPerMm, outline, colours, true)},
         {OverlayIds::kAisImageHollow, triangle(6 * pxPerMm, outline, colours, false)},
         {OverlayIds::kCogTipImage, cogTip(4 * pxPerMm, colours)},
+        {OverlayIds::kCatchImage, fish(8 * pxPerMm, std::max(1.0, 0.25 * pxPerMm))},
     };
 }

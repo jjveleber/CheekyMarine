@@ -485,6 +485,11 @@ private slots:
         QCOMPARE(d.toView().call.bar, QStringLiteral("top"));
         d.setCall("on", false);
         QVERIFY(!d.toView().call.on);
+        d.setCall("catches", "maybe");
+        QCOMPARE(d.call().value("catches").toString(), QStringLiteral("show"));
+        d.setCall("catches", "hide");
+        QCOMPARE(d.call().value("catches").toString(), QStringLiteral("hide"));
+        QCOMPARE(d.toView().call.catches, QStringLiteral("hide"));
     }
 
     void draftRoundTrip() {

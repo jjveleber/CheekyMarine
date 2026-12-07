@@ -370,6 +370,26 @@ QVariantMap FishingCall::sheet(const QString& areaId) const
     return m;
 }
 
+QJsonObject FishingCall::modelStamp(double lat, double lon, const QDateTime& now) const
+{
+    if (!m_state) return {};
+    const CallArea* a = containing({lat, lon});
+    const CallSeries* s = a ? series(a->id) : nullptr;
+    if (!s) return {};
+    const int k = stepIndex(m_state->times, now);
+    if (k < 0 || k >= s->score.size() || k >= s->state.size()) return {};
+    return QJsonObject{{QStringLiteral("areaId"), a->id},
+                       {QStringLiteral("score"), s->score[k]},
+                       {QStringLiteral("state"), s->state[k]},
+                       {QStringLiteral("modelTime"), m_state->timeTexts[k]}};
+}
+
+QString FishingCall::areaName(const QString& id) const
+{
+    const CallArea* a = area(id);
+    return a ? a->name : QString();
+}
+
 QJsonObject FishingCall::areasGeoJson() const
 {
     QJsonArray features;

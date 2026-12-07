@@ -346,6 +346,27 @@ private slots:
         QCOMPARE(sp3.count(), 2);
         QCOMPARE(s.deepM(), 12.0);
     }
+    void catchKeys() {
+        QTemporaryDir t;
+        const QString uuid = QStringLiteral("0b6f3f6e-5c1d-4e0a-8a53-2f7d9a1c4b10");
+        {
+            auto st = Store::open(t.path());
+            Settings s(**st);
+            QCOMPARE(s.deviceId(), QString());
+            QCOMPARE(s.catchSpecies(), QString());
+            s.setCatchSpecies("Trout");
+            s.setDeviceId("x");
+            s.setDeviceId(uuid.toUpper());
+            QCOMPARE(s.catchSpecies(), QString());
+            QCOMPARE(s.deviceId(), QString());
+            s.setCatchSpecies("Coho");
+            s.setDeviceId(uuid);
+        }
+        auto st = Store::open(t.path());
+        Settings s(**st);
+        QCOMPARE(s.catchSpecies(), QStringLiteral("Coho"));
+        QCOMPARE(s.deviceId(), uuid);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSettings)

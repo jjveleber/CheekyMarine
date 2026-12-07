@@ -48,6 +48,7 @@ std::expected<CallState, QString> parseCallState(const QByteArray& json)
         if (!s.times.isEmpty() && s.times.last().msecsTo(dt) != qint64(s.stepMinutes) * 60000)
             return fail(QStringLiteral("Call times are not evenly spaced."));
         s.times.append(dt);
+        s.timeTexts.append(t.toString());
     }
 
     const QJsonObject areas = o.value(QStringLiteral("areas")).toObject();

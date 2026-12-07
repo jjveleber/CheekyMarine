@@ -58,7 +58,8 @@ add_library(plottercore STATIC
     src/core/CallDay.cpp
     src/core/CallStore.cpp
     src/core/CallFetcher.cpp
-    src/core/FishingCall.cpp)
+    src/core/FishingCall.cpp
+    src/core/Catches.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
@@ -116,6 +117,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_callstore tests/tst_callstore.cpp)
     plotter_add_test(tst_callfetcher tests/tst_callfetcher.cpp)
     plotter_add_test(tst_fishingcall tests/tst_fishingcall.cpp)
+    plotter_add_test(tst_catches tests/tst_catches.cpp)
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
@@ -136,7 +138,7 @@ qt_add_qml_module(plotterqml
         qml/NoDataBanner.qml qml/RecoveryScreen.qml qml/SettingsPage.qml qml/StepperRow.qml qml/TrackColorSheet.qml qml/LockOverlay.qml qml/TracksPage.qml qml/LegendSheet.qml qml/AisSheet.qml
         qml/HomePage.qml qml/ViewTile.qml qml/ViewThumb.qml qml/TileMenu.qml
         qml/ViewEditor.qml qml/SlotSheet.qml qml/CellSheet.qml qml/Keyboard.qml
-        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml
+        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml qml/CatchSheet.qml
     SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h
     RESOURCES fonts/NotoSans-Regular.ttf fonts/NotoSans-Bold.ttf assets/CheekyMarine-logo.jpg
         icons/tabler/anchor.svg icons/tabler/fish.svg icons/tabler/hash.svg icons/tabler/sailboat.svg

@@ -1012,13 +1012,14 @@ TestCase {
 
     // The Fishing call section of the Setup sheet (spec 6.1).
     readonly property var callRows: [
-        ["call-on", ["On", "Off"]], ["call-areas", ["Show", "Hide"]], ["call-fill", ["Light", "Medium", "Strong"]],
+        ["call-on", ["On", "Off"]], ["call-areas", ["Show", "Hide"]], ["call-catches", ["Show", "Hide"]],
+        ["call-fill", ["Light", "Medium", "Strong"]],
         ["call-night", ["Real colors dimmed", "Red strength", "Hide"]], ["call-bar", ["Bottom", "Top"]],
         ["call-barMode", ["When tapped", "Always"]], ["call-barCounts", ["On", "Off"]],
         ["call-chip", ["After a touch", "Only when stale"]]]
     // The shipped Fishing view's call values, as the rows show them (the On row aside).
     readonly property var shippedFishCall: ({
-        "call-areas": "Show", "call-fill": "Medium", "call-night": "Real colors dimmed", "call-bar": "Bottom",
+        "call-areas": "Show", "call-catches": "Show", "call-fill": "Medium", "call-night": "Real colors dimmed", "call-bar": "Bottom",
         "call-barMode": "When tapped", "call-barCounts": "On", "call-chip": "After a touch" })
     function callButtons(row) {
         return H.findAll(row, it => it.isBigButton === true).sort((a, b) => a.x - b.x)

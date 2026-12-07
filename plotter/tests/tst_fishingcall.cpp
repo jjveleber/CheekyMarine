@@ -563,6 +563,73 @@ private slots:
         for (const QVariant& v : r.call->day().value(QStringLiteral("steps")).toList())
             QCOMPARE(v.toMap().value(QStringLiteral("count")).toInt(), 0);
     }
+
+    void stampInsideArea()
+    {
+        Rig r;
+        const LatLon c = r.area(kEast).centroid;
+        const QJsonObject m = r.call->modelStamp(c.lat, c.lon, r.now);
+        QCOMPARE(m.keys(), (QStringList{"areaId", "modelTime", "score", "state"}));
+        QCOMPARE(m.value("areaId").toString(), kEast);
+        QCOMPARE(m.value("score").toDouble(), r.state().series[kEast].score[28]);
+        QCOMPARE(m.value("state").toString(), r.state().series[kEast].state[28]);
+        QCOMPARE(m.value("state").toString(), QStringLiteral("none"));
+        QCOMPARE(m.value("modelTime").toString(), QStringLiteral("2026-10-25T16:00:00-07:00"));
+    }
+    void stampUsesNowNotChosen()
+    {
+        Rig r;
+        r.call->setBarOpen(true);
+        r.call->choose(pdt(10, 25, 18, 0).toMSecsSinceEpoch());
+        const LatLon c = r.area(kEast).centroid;
+        QCOMPARE(r.call->modelStamp(c.lat, c.lon, r.now).value("modelTime").toString(),
+                 QStringLiteral("2026-10-25T16:00:00-07:00"));
+    }
+    void stampNullCases()
+    {
+        Rig r;
+        QVERIFY(r.call->modelStamp(47.60, -122.35, r.now).isEmpty());
+        const LatLon lone = r.area(kLone).centroid;
+        QVERIFY(r.call->modelStamp(lone.lat, lone.lon, r.now).isEmpty());
+        const LatLon c = r.area(kEast).centroid;
+        QVERIFY(r.call->modelStamp(c.lat, c.lon, pdt(10, 26, 22, 0)).isEmpty());
+        Rig none({}, {});
+        QVERIFY(none.call->modelStamp(c.lat, c.lon, none.now).isEmpty());
+    }
+    void stampModelTimeVerbatim()
+    {
+        Rig r;
+        const LatLon c = r.area(kEast).centroid;
+        const QJsonArray times = stateObject().value("times").toArray();
+        QVERIFY(times.size() > 0);
+        for (int i = 0; i < times.size(); ++i) {
+            const QDateTime now = QDateTime::fromString(times[i].toString(), Qt::ISODate).addSecs(14 * 60);
+            QCOMPARE(r.call->modelStamp(c.lat, c.lon, now).value("modelTime").toString(), times[i].toString());
+        }
+    }
+    // A time string not in Qt's own form (milliseconds, Z) is kept as the file wrote it.
+    void stampModelTimeVerbatimOtherForms()
+    {
+        QJsonObject o = stateObject();
+        const QJsonArray src = o.value("times").toArray();
+        QJsonArray times;
+        for (int i = 0; i < src.size(); ++i)
+            times.append(QDateTime::fromString(src[i].toString(), Qt::ISODate).toUTC().toString(Qt::ISODateWithMs));
+        QVERIFY(times[0].toString().endsWith(QStringLiteral(".000Z")));
+        o.insert(QStringLiteral("times"), times);
+        Rig r(toJson(o));
+        const LatLon c = r.area(kEast).centroid;
+        for (int i = 0; i < times.size(); ++i) {
+            const QDateTime now = QDateTime::fromString(times[i].toString(), Qt::ISODate).addSecs(14 * 60);
+            QCOMPARE(r.call->modelStamp(c.lat, c.lon, now).value("modelTime").toString(), times[i].toString());
+        }
+    }
+    void areaNameKnown()
+    {
+        Rig r;
+        QCOMPARE(r.call->areaName(kEast), r.area(kEast).name);
+        QCOMPARE(r.call->areaName("nope"), QString());
+    }
 };
 
 QTEST_GUILESS_MAIN(TstFishingCall)

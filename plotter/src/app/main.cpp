@@ -5,6 +5,7 @@
 #include "core/AppInfo.h"
 #include "core/CallFetcher.h"
 #include "core/CallStore.h"
+#include "core/Catches.h"
 #include "core/ChartController.h"
 #include "core/MonotonicClock.h"
 #include "core/FishingCall.h"
@@ -155,7 +156,7 @@ int main(int argc, char* argv[]) {
     QCommandLineOption viewOpt("view", "View shown first, by its short name.", "short");
     QCommandLineOption pageOpt("page", "Page shown first: home, view, tracks, settings or about.", "page");
     QCommandLineOption editorOpt("editor", "Open the view editor on the shown view.");
-    QCommandLineOption sheetOpt("sheet", "Open a sheet: legend, ais, setup, slot, cell, gallery or keyboard.", "sheet");
+    QCommandLineOption sheetOpt("sheet", "Open a sheet: legend, ais, setup, slot, cell, gallery, keyboard or catch.", "sheet");
     QCommandLineOption lockOpt("lock", "Start with the touch lock on.");
     QCommandLineOption recordOpt("record", "Turn track recording on at start (it persists).");
     QCommandLineOption exitAfterOpt("exit-after-ms", "Quit N ms after start.", "ms");
@@ -210,7 +211,7 @@ int main(int argc, char* argv[]) {
 
     // setup, slot (TL), cell (the first cell, on a view with no chart), gallery and keyboard (the
     // Setup Name field) are editor sheets: they open the editor too.
-    const QStringList sheets{"legend", "ais", "setup", "slot", "cell", "gallery", "keyboard"};
+    const QStringList sheets{"legend", "ais", "setup", "slot", "cell", "gallery", "keyboard", "catch"};
     if (cli.isSet(sheetOpt) && !sheets.contains(cli.value(sheetOpt))) {
         qCritical() << "--sheet wants one of" << sheets << "got" << cli.value(sheetOpt);
         return 2;
@@ -296,6 +297,8 @@ int main(int argc, char* argv[]) {
     QObject::connect(&fetcher, &CallFetcher::callChanged, &call, &FishingCall::reload);
     QObject::connect(&fetcher, &CallFetcher::lastResultChanged, &call,
                      [&] { call.setCheckOffline(fetcher.lastCheckOffline()); });
+    CatchStore catchStore(*store);
+    CatchLog catchLog(catchStore, settings, vessel, &call, [] { return QDateTime::currentDateTime(); });
 
     // The saved views and the draft of the shown one (Main.qml loads the current view into it).
     ViewsModel views(*store, settings, [] { return QDateTime::currentSecsSinceEpoch(); });
@@ -382,6 +385,11 @@ int main(int argc, char* argv[]) {
     QObject::connect(&call, &FishingCall::timeChanged, &chart, applyCallStep);
     QObject::connect(&draft, &ViewDraft::callChanged, &chart, applyCallStyle); // a palette change re-adds the layers
 
+    // The catch pins: rebuilt only when catches change, never on vessel updates.
+    const auto applyCatches = [&] { chart.setCatches(catchLog.live()); };
+    applyCatches();
+    QObject::connect(&catchLog, &CatchLog::catchesChanged, &chart, applyCatches);
+
     // The day bar counts areas in view (spec 6.5): the map's box goes to the call at most every
     // 300 ms after a camera change, not every frame of a pan. Not restarted while pending, so a
     // follow camera that moves often still updates it; the call signals only when the areas in view change.
@@ -425,6 +433,7 @@ int main(int argc, char* argv[]) {
                                  {"tracksController", QVariant::fromValue(&tracksController)},
                                  {"call", QVariant::fromValue(&call)},
                                  {"fetcher", QVariant::fromValue(&fetcher)},
+                                 {"catchLog", QVariant::fromValue(&catchLog)},
                                  {"page", cli.isSet(pageOpt) ? cli.value(pageOpt) : QStringLiteral("view")},
                                  {"legendOpen", cli.value(sheetOpt) == "legend"},
                                  {"editorOpen", editorOpen},

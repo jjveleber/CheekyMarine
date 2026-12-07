@@ -84,6 +84,9 @@ const std::map<QString, Def>& defs() {
         {"trackColor", {"#444444", matches("\\A#[0-9A-Fa-f]{6}\\z")}},
         {"callBaseUrl", {"https://wa-creel.jeremyveleber.com", matches("\\Ahttps?://")}},
         {"legendOpenIds", {QJsonArray{}, isStringArray()}},
+        {"deviceId", {"", matches("\\A([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\\z")}},
+        {"catchSpecies",
+         {"", oneOf({"", "Chinook", "Coho", "Chum", "Pink", "Sockeye", "Lingcod", "Halibut", "Other"})}},
     };
     return d;
 }

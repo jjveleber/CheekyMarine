@@ -257,8 +257,9 @@ private slots:
 
     void iconSizes() {
         const auto icons = chartIcons(4.0, QStringLiteral("day"));
-        QCOMPARE(icons.size(), 5);
+        QCOMPARE(icons.size(), 6);
         QCOMPARE(icons.value(OverlayIds::kBoatImage).size(), QSize(36, 36));
+        QCOMPARE(icons.value(OverlayIds::kCatchImage).size(), QSize(32, 32));
         QCOMPARE(icons.value(OverlayIds::kAisImageA).size(), QSize(24, 24));
         QCOMPARE(icons.value(OverlayIds::kAisImageB).size(), QSize(18, 18));
         QCOMPARE(icons.value(OverlayIds::kAisImageHollow).size(), QSize(24, 24));
@@ -270,9 +271,11 @@ private slots:
     void nightIconsAreAmber() {
         const double pxPerMm = 12.0;
         const auto icons = chartIcons(pxPerMm, QStringLiteral("night"));
-        QCOMPARE(icons.size(), 5);
+        QCOMPARE(icons.size(), 6);
         const QColor stbd("#20A040");
         for (auto it = icons.cbegin(); it != icons.cend(); ++it) {
+            // catch pins keep real colors, dimmed by the layer (spec 6.5)
+            if (it.key() == QLatin1String(OverlayIds::kCatchImage)) continue;
             const QImage img = it.value().convertToFormat(QImage::Format_ARGB32);
             const double s = img.height() / 100.0, x0 = (img.width() - 40.0 * s) / 2.0;
             int opaque = 0, stbdPixels = 0;
@@ -295,6 +298,37 @@ private slots:
             QVERIFY2(opaque > 0, qPrintable(it.key()));
             if (it.key() == QLatin1String(OverlayIds::kBoatImage)) QVERIFY(stbdPixels > 0);
         }
+    }
+
+    void catchPinColors() {
+        for (const char* palette : {"day", "dusk", "night"}) {
+            const QImage img = chartIcons(4.0, QString::fromLatin1(palette)).value(OverlayIds::kCatchImage)
+                                   .convertToFormat(QImage::Format_ARGB32);
+            const QColor c = img.pixelColor(img.width() / 2, img.height() / 2);
+            const QColor want("#e0119d");
+            QVERIFY(std::abs(c.red() - want.red()) <= 8 && std::abs(c.green() - want.green()) <= 8 &&
+                    std::abs(c.blue() - want.blue()) <= 8);
+            bool white = false;
+            for (int y = 0; y < img.height(); ++y)
+                for (int x = 0; x < img.width(); ++x) {
+                    const QColor px = img.pixelColor(x, y);
+                    if (px.alpha() == 255 && px.red() > 235 && px.green() > 235 && px.blue() > 235) white = true;
+                }
+            QVERIFY(white);
+        }
+    }
+
+    // The body and tail overlap at the join (x 22 to 22.5 of the 30 x 18 box): the fill covers it,
+    // no hole. A large scale makes the overlap several pixels wide.
+    void catchPinNoHoleAtTailJoin() {
+        const QImage img = chartIcons(40.0, QStringLiteral("day")).value(OverlayIds::kCatchImage)
+                               .convertToFormat(QImage::Format_ARGB32);
+        const double s = img.width() / 30.0;
+        const QColor c = img.pixelColor(int(22.25 * s), img.height() / 2);
+        const QColor want("#e0119d");
+        QVERIFY2(std::abs(c.red() - want.red()) <= 8 && std::abs(c.green() - want.green()) <= 8 &&
+                     std::abs(c.blue() - want.blue()) <= 8 && c.alpha() == 255,
+                 qPrintable(c.name(QColor::HexArgb)));
     }
 
     void dayIconsUseDayColours() {

@@ -72,6 +72,9 @@ public:
     QString trackColor() const { return str("trackColor"); }
     QString callBaseUrl() const { return str("callBaseUrl"); }
     QStringList legendOpenIds() const;
+    // Catch log keys, not QML properties: "" or a lower-case UUID, and "" or one of the catch species.
+    QString deviceId() const { return str("deviceId"); }
+    QString catchSpecies() const { return str("catchSpecies"); }
 
     // Setters ignore values outside the key's domain (logged) and write nothing for unchanged values.
     void setDepthUnit(const QString& v) { if (put("depthUnit", v)) emit depthUnitChanged(); }
@@ -101,6 +104,8 @@ public:
     // Back to the shipped base URL: the keyboard cannot type ":", "/" or ".".
     Q_INVOKABLE void resetCallBaseUrl();
     void setLegendOpenIds(const QStringList& v);
+    void setDeviceId(const QString& v) { put("deviceId", v); }
+    void setCatchSpecies(const QString& v) { put("catchSpecies", v); }
 
     // Validates and writes the three depth keys in one transaction. False (nothing changed) if not
     // kMinDepthM <= shallow < safety < deep <= kMaxDepthM.

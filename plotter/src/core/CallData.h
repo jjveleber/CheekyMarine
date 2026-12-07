@@ -25,6 +25,7 @@ struct CallState {
     QDateTime generatedAt;
     int stepMinutes = 15;
     QList<QDateTime> times; // with their UTC offsets as sent
+    QStringList timeTexts;  // the same times as the file wrote them (the catch stamp's modelTime)
     bool stale = false;
     QHash<QString, CallSeries> series; // by area id
 };
