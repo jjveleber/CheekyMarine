@@ -1493,12 +1493,13 @@ TestCase {
         const page = createTemporaryObject(settingsComp, testCase,
                                            { width: 1200, height: 800, settings: fixture.settings,
                                              call: callInfoStub, fetcher: callFetcherStub })
-        const url = "https://wa-creel.example-long-hostname.jeremyveleber.com:8443/some/path"
+        const url = "https://wa-creel.example-long-hostname.jeremyveleber.com:8443/some/long/path/segments/that/keep/going/and/going/until/it/is/over"
         fixture.settings.callBaseUrl = url
         const row = H.byName(page, "row-callBaseUrl")
         compare(row.text, "Base URL: " + url)
         const labels = H.findAll(row, it => it.text === row.text && it.truncated !== undefined)
         verify(labels.length > 0, "row label")
+        verify(labels[0].lineCount > 1, "a long URL wraps")
         verify(!labels[0].truncated, "the whole URL is readable")
         verify(row.height >= Units.mm(12) - 0.5, "finger-sized")
     }

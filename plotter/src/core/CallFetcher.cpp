@@ -112,6 +112,10 @@ void CallFetcher::onState(const HttpGetter::Reply& r)
     }
     m_changed = true;
     const auto st = parseCallState(r.body);
+    if (!st) { // saveState parsed the same body, so this cannot happen; do not dereference if it does
+        finish(kUnreadable);
+        return;
+    }
     m_stateResult = QStringLiteral("New call from ") + clock12(st->generatedAt);
     fetchAreas();
 }
