@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/assets/CheekyMarine-logo.jpg" alt="CheekyMarine: DIY chartplotter" width="704"></p>
 
-A DIY second helm display for a small boat: an NMEA 2000 daemon, chart packs and a Qt chart plotter on a Dell Latitude 7320 laptop at the helm. Design: `docs/superpowers/specs/2026-10-28-cheekymarine-design.md`.
+A DIY second helm display for a small boat: an NMEA 2000 daemon, chart packs and a Qt chart plotter on a Dell Latitude 7320 laptop at the helm. Design: `docs/superpowers/specs/2026-10-28-cheekymarine-design.md` (written for the earlier Raspberry Pi plan; the Dell replaced the Pi on 2026-12-06).
 
 `n2kd` is a C++ NMEA 2000 daemon.
 

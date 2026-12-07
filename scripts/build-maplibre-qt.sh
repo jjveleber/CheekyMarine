@@ -71,8 +71,7 @@ git -C "$src/vendor/maplibre-native/vendor/maplibre-tile-spec" submodule update 
     cpp/vendor/earcut \
     cpp/vendor/fsst
 
-# Options (see docs/plotter/spike-findings.md): OpenGL renderer (GLES on the
-# Pi 5); bundled ICU so the build does not depend on the distro ICU version.
+# Options (see docs/plotter/spike-findings.md): OpenGL renderer; bundled ICU so the build does not depend on the distro ICU version.
 # Only the core library (BSD-2-Clause) is built: the plotter renders
 # QMapLibre::Map in its own QQuickItem, so the Qt Location plugin (LGPL-3.0 or
 # GPL, and it needs Qt Location private headers), the QML MapLibre item and
