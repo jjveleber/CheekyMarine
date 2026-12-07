@@ -21,6 +21,9 @@ inline constexpr const char* kCallSource = "cm-call"; // fishing call areas (spe
 inline constexpr const char* kCallFillLayer = "cm-call-fill";
 inline constexpr const char* kCallLineLayer = "cm-call-line";
 inline constexpr const char* kCallSelLayer = "cm-call-sel";
+inline constexpr const char* kCatchesSource = "cm-catches"; // catch pins (spec 6.5)
+inline constexpr const char* kCatchLayer = "cm-catch-icon";
+inline constexpr const char* kCatchImage = "cm-catch";
 }
 
 // Spec 6.6. True heading in degrees [0, 360): the heading when hdgRef is "True", heading + variation

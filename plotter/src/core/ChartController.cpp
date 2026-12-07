@@ -545,6 +545,8 @@ void ChartController::onStyleLoaded() {
                                                          trackColour(QColor(m_settings.trackColor()), m_palette),
                                                          m_settings.trackLineType())) m_map.addLayer(layer);
     if (m_callAreas) addCallLayers(); // after the runtime layers: the fallback goes below them
+    pushGeoJson(OverlayIds::kCatchesSource, catchesGeoJson(m_catches));
+    m_map.addLayer(catchLayer(), QStringLiteral("cm-ais-vector")); // above tracks and call areas, below AIS and own ship
     m_ready = true;
     applyDepthFilters();
     applyCamera();
@@ -808,7 +810,43 @@ void ChartController::addCallLayers() {
     for (const QJsonObject& layer : callLayers()) m_map.addLayer(layer, before);
 }
 
+bool ChartController::catchesVisible() const {
+    return m_callStyle.value(QStringLiteral("on")).toBool()
+           && m_callStyle.value(QStringLiteral("catches")).toString() != QLatin1String("hide");
+}
+
+QJsonObject ChartController::catchLayer() const {
+    return {{"id", OverlayIds::kCatchLayer}, {"type", "symbol"}, {"source", OverlayIds::kCatchesSource},
+            {"layout", QJsonObject{{"icon-image", OverlayIds::kCatchImage}, {"icon-allow-overlap", true},
+                                   {"icon-ignore-placement", true},
+                                   {"visibility", catchesVisible() ? "visible" : "none"}}},
+            {"paint", QJsonObject{{"icon-opacity", m_palette == QLatin1String("night") ? 0.45 : 1.0}}}};
+}
+
+void ChartController::setCatches(const QList<Catch>& live) {
+    m_catches = live;
+    if (m_ready) pushGeoJson(OverlayIds::kCatchesSource, catchesGeoJson(m_catches));
+}
+
+QString ChartController::catchAt(QPointF px, double radiusPx) const {
+    if (!catchesVisible()) return {};
+    QString best;
+    double bestD = radiusPx;
+    for (const Catch& c : m_catches) {
+        const QPointF d = m_map.toScreen(c.lat, c.lon) - px;
+        const double dist = std::hypot(d.x(), d.y());
+        if (dist <= bestD) {
+            bestD = dist;
+            best = c.id;
+        }
+    }
+    return best;
+}
+
 void ChartController::applyCallStyle() {
+    if (m_ready)
+        m_map.setLayoutProperty(OverlayIds::kCatchLayer, QStringLiteral("visibility"),
+                                catchesVisible() ? "visible" : "none");
     if (!m_ready || !m_callAreas) return;
     for (const QJsonObject& layer : callLayers()) {
         const QString id = layer[QStringLiteral("id")].toString();

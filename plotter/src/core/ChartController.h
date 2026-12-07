@@ -1,4 +1,5 @@
 #pragma once
+#include "core/Catches.h"
 #include "core/ChartMap.h"
 #include "core/Geo.h"
 #include "core/NoticeAreas.h"
@@ -123,6 +124,11 @@ public:
     // Selects targetAt(px, radiusPx), or leaves the selection alone on a miss.
     Q_INVOKABLE void selectAt(QPointF px, double radiusPx);
     Q_INVOKABLE void clearTarget();
+    // Catch pins (catch log spec 6.5): kept, pushed now (if the style is loaded) and after every style load.
+    // The only path that rebuilds cm-catches.
+    void setCatches(const QList<Catch>& live);
+    // Id of the nearest pin within radiusPx of px (item pixels); "" when none or while pins are hidden.
+    Q_INVOKABLE QString catchAt(QPointF px, double radiusPx) const;
     // Selects the target with this MMSI (dev option --sheet ais); a gone MMSI clears the selection.
     void selectMmsi(quint32 mmsi) { m_selectedMmsi = mmsi; refreshSelection(); }
     QVariantMap aisSelection() const { return m_aisSelection; }
@@ -170,6 +176,8 @@ private:
     QList<QJsonObject> callLayers() const;
     QString callNightMode() const; // the view's call night setting, "dim" until one is set
     void addCallLayers();
+    QJsonObject catchLayer() const;
+    bool catchesVisible() const;
     void applyCallStyle();
     void updateNotice();
 
@@ -222,6 +230,7 @@ private:
     int m_callStep = -1;
     QVariantMap m_callStyle;
     QString m_callSelected;
+    QList<Catch> m_catches;
 };
 
 // Draws `tracks` on `chart` now and whenever its finished or active lines change. Both must outlive

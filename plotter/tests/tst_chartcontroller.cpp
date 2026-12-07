@@ -1,4 +1,5 @@
 #include "core/AisModel.h"
+#include "core/Catches.h"
 #include "core/ChartController.h"
 #include "core/Geo.h"
 #include "core/Overlays.h"
@@ -25,9 +26,9 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 const QList<double> kValdco{0, 0.9, 1.8, 3.6, 5, 5.4, 9.1, 10, 18.2, 20, 27.4, 30};
 const QStringList kImageIds{OverlayIds::kBoatImage, OverlayIds::kAisImageA, OverlayIds::kAisImageB,
-                            OverlayIds::kAisImageHollow, OverlayIds::kCogTipImage};
+                            OverlayIds::kAisImageHollow, OverlayIds::kCogTipImage, OverlayIds::kCatchImage};
 const QSet<QString> kSources{OverlayIds::kTracksSource, OverlayIds::kActiveTrackSource, OverlayIds::kAisSource,
-                             OverlayIds::kOwnSource};
+                             OverlayIds::kOwnSource, OverlayIds::kCatchesSource};
 
 QJsonValue json(const QByteArray& text) { return QJsonDocument::fromJson("[" + text + "]").array().at(0); }
 
@@ -420,8 +421,8 @@ void checkOverlays(const FakeChartMap& map) {
     QCOMPARE(QSet<QString>(map.sources.keyBegin(), map.sources.keyEnd()), kSources);
     const int nStyle = styleLayerCount(map.styles.last());
     QCOMPARE(map.layerIds.mid(nStyle),
-             QStringList({"cm-tracks-line", "cm-track-active-line", "cm-ais-vector", "cm-ais-icon", "cm-own-heading",
-                          "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
+             QStringList({"cm-tracks-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
+                          "cm-own-heading", "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
     for (int i = nStyle; i < map.layerIds.size(); ++i)
         QVERIFY2(kSources.contains(map.layerSrc.value(map.layerIds[i])), qPrintable(map.layerIds[i]));
     QCOMPARE(map.layerIds.size() - nStyle, map.layerSrc.size()); // no runtime layer below a style layer
@@ -2487,9 +2488,9 @@ private slots:
         QCOMPARE(r.map.sources.value("cm-call"), callAreas());
         QCOMPARE(r.map.layers.value("cm-call-sel")["filter"], json(R"(["==", ["get", "id"], "a1"])"));
         // the runtime overlays stay on top of the call layers
-        QCOMPARE(r.map.layerIds.mid(r.map.layerIds.size() - 8),
-                 QStringList({"cm-tracks-line", "cm-track-active-line", "cm-ais-vector", "cm-ais-icon", "cm-own-heading",
-                              "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
+        QCOMPARE(r.map.layerIds.mid(r.map.layerIds.size() - 9),
+                 QStringList({"cm-tracks-line", "cm-track-active-line", "cm-catch-icon", "cm-ais-vector", "cm-ais-icon",
+                              "cm-own-heading", "cm-own-cog", "cm-own-cog-tip", "cm-own-boat"}));
     }
 
     // Call off, or areas hidden, hides all three layers.
@@ -2508,6 +2509,105 @@ private slots:
         r.ctrl->setCallStyle({{"on", true}, {"areas", "hide"}});
         for (const QString& id : callLayerIds())
             QCOMPARE(r.map.layers.value(id)["layout"].toObject()["visibility"].toString(), QStringLiteral("none"));
+    }
+
+    static Catch pin(const QString& id, double lat, double lon) {
+        Catch c;
+        c.id = id;
+        c.lat = lat;
+        c.lon = lon;
+        return c;
+    }
+
+    void catchLayerBetweenTracksAndAis() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.ctrl->setCallAreas(callAreas());
+        r.ctrl->setCatches({pin("a", 47.98, -122.23), pin("b", 47.97, -122.22)});
+        QCOMPARE(r.map.layerBefore.value("cm-catch-icon"), QStringLiteral("cm-ais-vector"));
+        const QStringList& ids = r.map.layerIds;
+        const int at = ids.indexOf("cm-catch-icon");
+        QVERIFY(at >= 0);
+        QVERIFY(at > ids.indexOf("cm-track-active-line"));
+        QVERIFY(at > ids.indexOf("cm-call-fill"));
+        QVERIFY(at < ids.indexOf("cm-ais-icon"));
+        QVERIFY(at < ids.indexOf("cm-own-boat"));
+        QCOMPARE(r.map.sources.value("cm-catches")["features"].toArray().size(), 2);
+        QCOMPARE(r.map.layers.value("cm-catch-icon")["layout"].toObject()["icon-image"].toString(), QStringLiteral("cm-catch"));
+    }
+
+    void catchesNotPushedOnVessel() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        const QList<Catch> two{pin("a", 47.98, -122.23), pin("b", 47.97, -122.22)};
+        r.ctrl->setCatches(two);
+        const int base = r.map.count("geojson:cm-catches");
+        for (int i = 0; i < 50; ++i) {
+            VesselState v = boat();
+            v.lat = 47.95 + i * 0.001;
+            r.vessel.setState(v);
+        }
+        QCOMPARE(r.map.count("geojson:cm-catches"), base);
+        r.ctrl->setCatches(two);
+        QCOMPARE(r.map.count("geojson:cm-catches"), base);
+        r.ctrl->setCatches({pin("a", 47.98, -122.23)});
+        QCOMPARE(r.map.count("geojson:cm-catches"), base + 1);
+    }
+
+    void catchesSurviveStyleReload() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.ctrl->setCatches({pin("a", 47.98, -122.23), pin("b", 47.97, -122.22)});
+        r.map.calls.clear();
+        r.ctrl->setPalette("night");
+        r.map.loaded();
+        QCOMPARE(r.map.count("geojson:cm-catches"), 1);
+        QCOMPARE(r.map.count("layer:cm-catch-icon"), 1);
+        QCOMPARE(r.map.sources.value("cm-catches")["features"].toArray().size(), 2);
+        QCOMPARE(r.map.layers.value("cm-catch-icon")["paint"].toObject()["icon-opacity"].toDouble(), 0.45);
+        r.ctrl->setPalette("day");
+        r.map.loaded();
+        QCOMPARE(r.map.layers.value("cm-catch-icon")["paint"].toObject()["icon-opacity"].toDouble(), 1.0);
+    }
+
+    void catchesFollowCallStyle() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        r.ctrl->setCatches({pin("a", 47.98, -122.23)});
+        const auto vis = [&] {
+            return r.map.layers.value("cm-catch-icon")["layout"].toObject()["visibility"].toString();
+        };
+        const QPointF p = r.map.toScreen(47.98, -122.23);
+        r.ctrl->setCallStyle({{"on", true}});
+        QCOMPARE(vis(), QStringLiteral("visible"));
+        QCOMPARE(r.ctrl->catchAt(p, 8), QStringLiteral("a"));
+        r.ctrl->setCallStyle({{"on", true}, {"catches", "hide"}});
+        QCOMPARE(vis(), QStringLiteral("none"));
+        QCOMPARE(r.ctrl->catchAt(p, 8), QString());
+        r.ctrl->setCallStyle({{"on", false}});
+        QCOMPARE(vis(), QStringLiteral("none"));
+        QCOMPARE(r.ctrl->catchAt(p, 8), QString());
+    }
+
+    void catchAtNearest() {
+        Rig r;
+        QVERIFY(r.settings);
+        r.make();
+        r.map.loaded();
+        // 5 px apart on the fake map (10000 px per degree)
+        r.ctrl->setCatches({pin("a", 47.98, -122.23), pin("b", 47.98, -122.2295)});
+        r.ctrl->setCallStyle({{"on", true}});
+        const QPointF b = r.map.toScreen(47.98, -122.2295);
+        QCOMPARE(r.ctrl->catchAt(b + QPointF(2, 0), 8), QStringLiteral("b"));
+        QCOMPARE(r.ctrl->catchAt(b + QPointF(20, 0), 8), QString());
     }
 
     void coordinateAtRoundTrip() {
