@@ -16,7 +16,7 @@ umask 022
 CM_LOCK=$(cat <<'LOCK'
 # CheekyMarine set lock. Format: see installer/README.md.
 schema=2
-set=0.4.0
+set=0.5.0
 n2kd.version=0.1.0
 n2kd.tag=v0.1.0
 n2kd.asset=n2kd-0.1.0-x86_64.tar.gz
@@ -221,10 +221,10 @@ pack.bathy-haida-gwaii-south.tag=bathy-haida-gwaii-south-v1.0.0
 pack.bathy-haida-gwaii-south.asset=bathy-haida-gwaii-south-1.0.0.tar
 pack.bathy-haida-gwaii-south.sha256=d375ff54d22d823d3436f641b55dda1a5abd9e4ac5767626709067b53a4d6bf8
 pack.bathy-haida-gwaii-south.schema=2
-plotter.version=0.4.0
-plotter.tag=plotter-v0.4.0
-plotter.asset=cheekyplotter-0.4.0-x86_64.tar.gz
-plotter.sha256=d36cfb5d209f3c12dc999bc4033362a198bf3693a93fa2b0fd1adb5c98b29762
+plotter.version=0.5.0
+plotter.tag=plotter-v0.5.0
+plotter.asset=cheekyplotter-0.5.0-x86_64.tar.gz
+plotter.sha256=0ebfc2ac673d28bbf503f8ac3431a7325f715e0b1082dc7c0632fc937d45f28d
 plotter.pack_schema_min=2
 plotter.pack_schema_max=2
 LOCK
