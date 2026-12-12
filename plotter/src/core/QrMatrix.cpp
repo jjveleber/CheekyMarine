@@ -7,7 +7,12 @@ QrMatrix qrMatrix(const QString& text)
     if (text.isEmpty())
         return m;
     const QByteArray utf8 = text.toUtf8();
-    const auto qr = qrcodegen::QrCode::encodeText(utf8.constData(), qrcodegen::QrCode::Ecc::MEDIUM);
+    qrcodegen::QrCode qr = qrcodegen::QrCode::encodeText("", qrcodegen::QrCode::Ecc::MEDIUM);
+    try {
+        qr = qrcodegen::QrCode::encodeText(utf8.constData(), qrcodegen::QrCode::Ecc::MEDIUM);
+    } catch (const qrcodegen::data_too_long&) {
+        return m; // more than a version 40 code holds: no code rather than an exception into QML
+    }
     m.size = qr.getSize();
     m.modules.reserve(m.size * m.size);
     for (int y = 0; y < m.size; ++y)

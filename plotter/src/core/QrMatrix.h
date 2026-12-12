@@ -9,5 +9,5 @@ struct QrMatrix {
     bool at(int x, int y) const { return x >= 0 && y >= 0 && x < size && y < size && modules[y * size + x]; }
 };
 
-// The QR code for `text` (UTF-8, error correction level M); size 0 for empty text.
+// The QR code for `text` (UTF-8, error correction level M); size 0 for empty text or text too long for a QR code.
 QrMatrix qrMatrix(const QString& text);

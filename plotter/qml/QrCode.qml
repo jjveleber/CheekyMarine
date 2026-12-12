@@ -11,6 +11,9 @@ Canvas {
     height: width
     onMatrixChanged: requestPaint()
     onWidthChanged: requestPaint()
+    // The pixel edge before module i (quiet zone included), rounded, so every module is a whole number of
+    // pixels and neighbors share an edge: no overlap, no gap, at most 1 px off scale.
+    function edge(i) { return Math.round((i + 4) * width / (matrix.size + 8)) }
     onPaint: {
         const ctx = getContext("2d")
         ctx.reset()
@@ -19,12 +22,10 @@ Canvas {
         const n = matrix.size
         if (n === 0)
             return
-        const cell = width / (n + 8)
         ctx.fillStyle = "#000000"
         for (let y = 0; y < n; ++y)
             for (let x = 0; x < n; ++x)
                 if (matrix.modules[y * n + x])
-                    // whole pixels, overlapping by one, so no hairline gaps between modules
-                    ctx.fillRect(Math.floor((x + 4) * cell), Math.floor((y + 4) * cell), Math.ceil(cell) + 1, Math.ceil(cell) + 1)
+                    ctx.fillRect(edge(x), edge(y), edge(x + 1) - edge(x), edge(y + 1) - edge(y))
     }
 }

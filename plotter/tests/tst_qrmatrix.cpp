@@ -41,6 +41,13 @@ private slots:
         QCOMPARE(qrMatrix(t).modules, qrMatrix(t).modules);
         QVERIFY(qrMatrix(t).modules != qrMatrix(t + QStringLiteral("x")).modules);
     }
+    void tooLongTextHasNoCode()
+    {
+        // past QR version 40's capacity the encoder throws; QML calls this, so it must not escape
+        const QrMatrix m = qrMatrix(QString(5000, QLatin1Char('a')));
+        QCOMPARE(m.size, 0);
+        QVERIFY(m.modules.isEmpty());
+    }
     void outsideIsLight()
     {
         const QrMatrix m = qrMatrix(QStringLiteral("x"));

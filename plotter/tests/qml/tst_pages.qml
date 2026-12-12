@@ -1217,6 +1217,13 @@ TestCase {
         compare(qr.text, "https://www.google.com/device")
         verify(qr.modules >= 21)
         verify(qr.width >= Units.mm(25) - 1 && qr.height === qr.width)
+        // drawn to scale: every module is its cell size within 1 px, and modules tile with no gap or overlap
+        // (the Canvas draws module i from edge(i) to edge(i + 1); grabImage does not see Canvas paint offscreen)
+        const cell = qr.width / (qr.modules + 8)
+        compare(qr.edge(-4), 0)
+        compare(qr.edge(qr.modules + 4), Math.round(qr.width))
+        for (let i = -4; i < qr.modules + 4; ++i)
+            verify(Math.abs(qr.edge(i + 1) - qr.edge(i) - cell) <= 1, "module " + i)
         // 8 mm cap height: the font is at least 8 mm / 0.7 tall
         verify(H.byName(page, "accountCode").font.pixelSize >= Units.mm(8) / 0.7 - 1)
         tap(H.byName(page, "accountCancel"))
