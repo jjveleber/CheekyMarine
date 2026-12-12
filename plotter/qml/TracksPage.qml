@@ -7,6 +7,7 @@ Item {
     id: page
     required property QtObject tracks   // TracksController
     required property QtObject settings // Settings
+    property QtObject sync: null        // SyncEngine: the phone tracks row (null: none)
     property real rightInset: 0         // the tab bar strip over the page's right edge
 
     objectName: "tracksPage"
@@ -20,6 +21,14 @@ Item {
         if (min < 60) return min + " min"
         return Math.floor(min / 60) + " h " + (min % 60) + " min"
     }
+    // "Dec 6 2:20 PM" in local time.
+    readonly property var monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    function stampText(ms) {
+        const d = new Date(ms)
+        return monthNames[d.getMonth()] + " " + d.getDate() + " " + (d.getHours() % 12 || 12) + ":"
+               + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes() + (d.getHours() < 12 ? " AM" : " PM")
+    }
+    readonly property var phone: sync ? sync.phoneSummary : ({ count: 0 })
     function nmText(m) { return (m / 1852).toFixed(1) + " nm" }
 
     Component.onCompleted: tracks.refresh()
@@ -45,7 +54,7 @@ Item {
     Label {
         objectName: "noTracks"
         anchors { top: recordButton.bottom; left: parent.left; margins: Units.mm(3) }
-        visible: page.tracks.tracks.length === 0
+        visible: page.tracks.tracks.length === 0 && page.phone.count === 0
         text: "No tracks yet"
         color: Theme.text
         font.pixelSize: Units.mm(4.5)
@@ -60,6 +69,45 @@ Item {
             id: column
             width: parent.width
             spacing: Units.mm(1.5)
+
+            // The phone's tracks from the account, as one row: shown or hidden on the chart, never deleted here.
+            Rectangle {
+                objectName: "phoneTracksRow"
+                visible: page.phone.count > 0
+                width: column.width
+                height: visible ? Units.mm(17) : 0
+                radius: Units.mm(1.5)
+                color: Theme.slotBackground
+                border.color: Theme.buttonBorder
+                border.width: 1
+
+                Column {
+                    anchors { left: parent.left; leftMargin: Units.mm(3); right: phoneToggle.left; rightMargin: Units.mm(2); verticalCenter: parent.verticalCenter }
+                    Label {
+                        width: parent.width
+                        text: "Phone tracks"
+                        color: Theme.slotText
+                        font.pixelSize: Units.mm(4.5)
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        width: parent.width
+                        text: page.phone.count + (page.phone.count === 1 ? " point, " : " points, ") + (page.phone.count > 0 ? page.stampText(page.phone.firstMs) + " to " + page.stampText(page.phone.lastMs) : "")
+                        color: Theme.slotLabel
+                        font.pixelSize: Units.mm(4)
+                        elide: Text.ElideRight
+                    }
+                }
+                BigButton {
+                    id: phoneToggle
+                    objectName: "phoneTracksToggle"
+                    anchors { right: parent.right; rightMargin: Units.mm(2); verticalCenter: parent.verticalCenter }
+                    width: Units.mm(22)
+                    text: page.settings.phoneTracksVisible ? "Hide" : "Show"
+                    onClicked: page.settings.phoneTracksVisible = !page.settings.phoneTracksVisible
+                }
+            }
 
             Repeater {
                 model: page.tracks.tracks

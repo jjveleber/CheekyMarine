@@ -1,6 +1,8 @@
 #include "app/Icons.h"
 #include "app/LegendImageProvider.h"
 #include "app/MapLibreChartMap.h"
+#include "core/AccountSession.h"
+#include "core/AccountTargets.h"
 #include "core/AisModel.h"
 #include "core/AppInfo.h"
 #include "core/CallFetcher.h"
@@ -10,6 +12,7 @@
 #include "core/MonotonicClock.h"
 #include "core/FishingCall.h"
 #include "core/Geo.h"
+#include "core/HttpClient.h"
 #include "core/N2kClient.h"
 #include "core/PackCatalog.h"
 #include "core/PackMerge.h"
@@ -19,6 +22,9 @@
 #include "core/Settings.h"
 #include "core/SignalBridge.h"
 #include "core/Store.h"
+#include "core/SyncCore.h"
+#include "core/SyncEngine.h"
+#include "core/SyncStore.h"
 #include "core/TouchLock.h"
 #include "core/Tracks.h"
 #include "core/Units.h"
@@ -344,6 +350,25 @@ int main(int argc, char* argv[]) {
     if (cli.isSet(seedTrackOpt)) chart.setSeedTrack(syntheticTrack(seedN));
     bindTracks(chart, tracksController);
 
+    // Account sync: sign-in, the engine and the phone's tracks on the chart. The data folder is the one
+    // the store lives in (the app data folder unless --data says otherwise). Nothing runs until signed in.
+    const QString photoDir = cli.value(dataOpt) + QStringLiteral("/photos");
+    catchLog.setPhotoDir(photoDir);
+    QtHttpClient accountHttp;
+    AccountSession account(accountHttp, cli.value(dataOpt) + QStringLiteral("/account.json"),
+                           [] { return QDateTime::currentMSecsSinceEpoch(); });
+    const auto applyAccountTarget = [&] { account.setTarget(accountTarget(settings.accountProject())); };
+    applyAccountTarget();
+    QObject::connect(&settings, &Settings::accountProjectChanged, &account, applyAccountTarget);
+    SyncStore syncStore(*store);
+    SyncEngine sync(account, accountHttp, syncStore, catchStore, catchLog, trackStore, settings, photoDir,
+                    [] { return QDateTime::currentMSecsSinceEpoch(); });
+    const auto applyPhoneTracks = [&] { chart.setPhoneTracks(phoneLines(sync.remotePoints())); };
+    applyPhoneTracks();
+    QObject::connect(&sync, &SyncEngine::phoneTracksChanged, &chart, applyPhoneTracks);
+    // A downloaded photo shows on an open catch sheet: reload re-reads the rows and emits catchesChanged.
+    QObject::connect(&sync, &SyncEngine::photosChanged, &catchLog, &CatchLog::reload);
+
     // --sheet ais: select the first AIS target that arrives (a dev aid, like the other hidden options).
     if (cli.value(sheetOpt) == "ais") {
         auto once = std::make_shared<QMetaObject::Connection>();
@@ -434,6 +459,8 @@ int main(int argc, char* argv[]) {
                                  {"call", QVariant::fromValue(&call)},
                                  {"fetcher", QVariant::fromValue(&fetcher)},
                                  {"catchLog", QVariant::fromValue(&catchLog)},
+                                 {"account", QVariant::fromValue(&account)},
+                                 {"sync", QVariant::fromValue(&sync)},
                                  {"page", cli.isSet(pageOpt) ? cli.value(pageOpt) : QStringLiteral("view")},
                                  {"legendOpen", cli.value(sheetOpt) == "legend"},
                                  {"editorOpen", editorOpen},

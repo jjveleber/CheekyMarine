@@ -17,6 +17,36 @@ find_package(QMapLibre REQUIRED COMPONENTS Core)
 
 configure_file(src/core/Version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/plotter/Version.h @ONLY)
 
+# The Google TV sign-in client secrets stay out of git (the repo is public). Local builds: put
+# set(CM_TV_SECRET_STAGING ...) and set(CM_TV_SECRET_PROD ...) in plotter/account-secrets.cmake (git-ignored).
+# CI: environment variables of the same names. A build without one cannot sign in to that project.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+endif()
+# CM_REQUIRE_TV_SECRETS lists the secrets a build must have (release builds set it), so a release never
+# ships with sign-in silently off. Add CM_TV_SECRET_PROD once the prod values are in AccountTargets.h.
+set(CM_REQUIRE_TV_SECRETS "" CACHE STRING "TV client secrets this build must have, e.g. CM_TV_SECRET_STAGING")
+foreach(secret CM_TV_SECRET_STAGING CM_TV_SECRET_PROD)
+    if(NOT DEFINED ${secret} AND DEFINED ENV{${secret}})
+        set(${secret} "$ENV{${secret}}")
+    endif()
+    # Goes into a C string literal: Google secrets are letters, digits, - and _ only.
+    if(NOT "${${secret}}" MATCHES "^[A-Za-z0-9_-]*$")
+        message(FATAL_ERROR "${secret} has characters other than letters, digits, - and _")
+    endif()
+    if("${${secret}}" STREQUAL "")
+        set(state "empty: sign-in off for that project")
+    else()
+        set(state "set")
+    endif()
+    message(STATUS "${secret}: ${state}") # never the value
+    if(secret IN_LIST CM_REQUIRE_TV_SECRETS AND "${${secret}}" STREQUAL "")
+        message(FATAL_ERROR "${secret} is required (CM_REQUIRE_TV_SECRETS) but empty")
+    endif()
+endforeach()
+configure_file(src/core/AccountSecrets.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/plotter/AccountSecrets.h @ONLY)
+
 # All application logic lives here so tests can link it.
 add_library(plottercore STATIC
     src/core/Placeholder.cpp
@@ -58,12 +88,22 @@ add_library(plottercore STATIC
     src/core/CallDay.cpp
     src/core/CallStore.cpp
     src/core/CallFetcher.cpp
+    src/core/HttpClient.cpp
     src/core/FishingCall.cpp
-    src/core/Catches.cpp)
+    src/core/Catches.cpp
+    src/core/Firestore.cpp
+    src/core/SyncCore.cpp
+    src/core/SyncStore.cpp
+    src/core/PhotoFiles.cpp
+    src/core/AccountSession.cpp
+    src/core/QrMatrix.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
+    src/core/SyncEngine.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(plottercore PRIVATE ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
 target_link_libraries(plottercore PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
 target_compile_definitions(plottercore PRIVATE
     PLOTTER_PACK_SCHEMA_MIN=${PLOTTER_PACK_SCHEMA_MIN}
@@ -116,8 +156,19 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_callday tests/tst_callday.cpp)
     plotter_add_test(tst_callstore tests/tst_callstore.cpp)
     plotter_add_test(tst_callfetcher tests/tst_callfetcher.cpp)
+    plotter_add_test(tst_httpclient tests/tst_httpclient.cpp)
     plotter_add_test(tst_fishingcall tests/tst_fishingcall.cpp)
     plotter_add_test(tst_catches tests/tst_catches.cpp)
+    plotter_add_test(tst_firestore tests/tst_firestore.cpp)
+    plotter_add_test(tst_synccore tests/tst_synccore.cpp)
+    plotter_add_test(tst_syncstore tests/tst_syncstore.cpp)
+    plotter_add_test(tst_accountsession tests/tst_accountsession.cpp)
+    plotter_add_test(tst_qrmatrix tests/tst_qrmatrix.cpp)
+    plotter_add_test(tst_syncengine tests/tst_syncengine.cpp)
+    plotter_add_test(tst_photofiles tests/tst_photofiles.cpp)
+    # Runs only under plotter/tools/sync-emulator-test.sh (CM_FIREBASE_EMULATOR=1); ctest reports it skipped.
+    plotter_add_test(tst_sync_emulator tests/tst_sync_emulator.cpp)
+    set_tests_properties(tst_sync_emulator PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : TstSyncEmulator::initTestCase")
     # Icons.cpp is app code with no MapLibre dependency; the night icon rule is checked on its pixels.
     plotter_add_test(tst_palette tests/tst_palette.cpp src/app/Icons.cpp)
     # The legend image provider is app code too (Qt Quick, no MapLibre).
@@ -138,8 +189,8 @@ qt_add_qml_module(plotterqml
         qml/NoDataBanner.qml qml/RecoveryScreen.qml qml/SettingsPage.qml qml/StepperRow.qml qml/TrackColorSheet.qml qml/LockOverlay.qml qml/TracksPage.qml qml/LegendSheet.qml qml/AisSheet.qml
         qml/HomePage.qml qml/ViewTile.qml qml/ViewThumb.qml qml/TileMenu.qml
         qml/ViewEditor.qml qml/SlotSheet.qml qml/CellSheet.qml qml/Keyboard.qml
-        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml qml/CatchSheet.qml
-    SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h
+        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml qml/CatchSheet.qml qml/QrCode.qml
+    SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h src/qml/QrQml.h
     RESOURCES fonts/NotoSans-Regular.ttf fonts/NotoSans-Bold.ttf assets/CheekyMarine-logo.jpg
         icons/tabler/anchor.svg icons/tabler/fish.svg icons/tabler/hash.svg icons/tabler/sailboat.svg
         icons/tabler/ship.svg icons/tabler/lifebuoy.svg icons/tabler/map.svg icons/tabler/compass.svg
@@ -147,7 +198,7 @@ qt_add_qml_module(plotterqml
         icons/tabler/flag.svg icons/tabler/star.svg icons/tabler/settings.svg icons/tabler/home.svg
         icons/tabler/clock.svg icons/tabler/history.svg)
 target_link_libraries(plotterqml PRIVATE plottercore Qt6::Quick Qt6::QuickControls2)
-# The generated type registration includes PanelMath.h, IconsQml.h and LayoutsQml.h by their bare names.
+# The generated type registration includes PanelMath.h, IconsQml.h, LayoutsQml.h and QrQml.h by their bare names.
 target_include_directories(plotterqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
 
 qt_add_executable(cheekyplotter src/app/main.cpp src/app/MapLibreChartMap.cpp src/app/Icons.cpp

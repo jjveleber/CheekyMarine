@@ -34,6 +34,8 @@ class Settings : public QObject {
     Q_PROPERTY(QString trackLineType READ trackLineType WRITE setTrackLineType NOTIFY trackLineTypeChanged)
     Q_PROPERTY(QString trackColor READ trackColor WRITE setTrackColor NOTIFY trackColorChanged)
     Q_PROPERTY(QString callBaseUrl READ callBaseUrl WRITE setCallBaseUrl NOTIFY callBaseUrlChanged)
+    Q_PROPERTY(QString accountProject READ accountProject WRITE setAccountProject NOTIFY accountProjectChanged)
+    Q_PROPERTY(bool phoneTracksVisible READ phoneTracksVisible WRITE setPhoneTracksVisible NOTIFY phoneTracksVisibleChanged)
     Q_PROPERTY(QStringList legendOpenIds READ legendOpenIds WRITE setLegendOpenIds NOTIFY legendOpenIdsChanged)
 
 public:
@@ -71,6 +73,8 @@ public:
     QString trackLineType() const { return str("trackLineType"); }
     QString trackColor() const { return str("trackColor"); }
     QString callBaseUrl() const { return str("callBaseUrl"); }
+    QString accountProject() const { return str("accountProject"); }
+    bool phoneTracksVisible() const { return m_v.value("phoneTracksVisible").toBool(); }
     QStringList legendOpenIds() const;
     // Catch log keys, not QML properties: "" or a lower-case UUID, and "" or one of the catch species.
     QString deviceId() const { return str("deviceId"); }
@@ -101,6 +105,8 @@ public:
     void setTrackLineType(const QString& v) { if (put("trackLineType", v)) emit trackLineTypeChanged(); }
     void setTrackColor(const QString& v) { if (put("trackColor", v)) emit trackColorChanged(); }
     void setCallBaseUrl(const QString& v) { if (put("callBaseUrl", v)) emit callBaseUrlChanged(); }
+    void setAccountProject(const QString& v) { if (put("accountProject", v)) emit accountProjectChanged(); }
+    void setPhoneTracksVisible(bool v) { if (put("phoneTracksVisible", v)) emit phoneTracksVisibleChanged(); }
     // Back to the shipped base URL: the keyboard cannot type ":", "/" or ".".
     Q_INVOKABLE void resetCallBaseUrl();
     void setLegendOpenIds(const QStringList& v);
@@ -142,6 +148,8 @@ signals:
     void trackLineTypeChanged();
     void trackColorChanged();
     void callBaseUrlChanged();
+    void accountProjectChanged();
+    void phoneTracksVisibleChanged();
     void legendOpenIdsChanged();
 
 private:

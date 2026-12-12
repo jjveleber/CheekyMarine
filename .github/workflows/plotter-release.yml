@@ -74,9 +74,16 @@ jobs:
           CMAKE_PREFIX_PATH="$HOME/Qt/$QT_VERSION/gcc_64" scripts/build-maplibre-qt.sh "$HOME/.local/maplibre-qt"
 
       - name: Configure
+        # Google TV sign-in client secrets, kept out of git. Only tag builds get them, and there configure fails if
+        # a CM_REQUIRE_TV_SECRETS one is unset; pull request bundles (public artifacts) build with sign-in off.
+        # Add CM_TV_SECRET_PROD to the required list once the prod values are in AccountTargets.h.
+        env:
+          CM_TV_SECRET_STAGING: ${{ startsWith(github.ref, 'refs/tags/plotter-v') && secrets.CM_TV_SECRET_STAGING || '' }}
+          CM_TV_SECRET_PROD: ${{ startsWith(github.ref, 'refs/tags/plotter-v') && secrets.CM_TV_SECRET_PROD || '' }}
+          CM_REQUIRE: ${{ startsWith(github.ref, 'refs/tags/plotter-v') && 'CM_TV_SECRET_STAGING' || '' }}
         run: |
           cmake -S . -B build-plotter -G Ninja -DCM_BUILD_PLOTTER=ON -DN2K_BUILD_TESTS=OFF \
-            -DCM_PLOTTER_TESTS=OFF -DCMAKE_BUILD_TYPE=Release \
+            -DCM_PLOTTER_TESTS=OFF -DCMAKE_BUILD_TYPE=Release -DCM_REQUIRE_TV_SECRETS="$CM_REQUIRE" \
             -DCMAKE_PREFIX_PATH="$HOME/Qt/$QT_VERSION/gcc_64;$HOME/.local/maplibre-qt"
 
       - name: Build

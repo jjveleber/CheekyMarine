@@ -1118,6 +1118,10 @@ TestCase {
     }
     // Scrolls every Flickable above `item` so the item is on screen, then clicks it.
     function tap(item) {
+        reveal(item)
+        mouseClick(item)
+    }
+    function reveal(item) {
         verify(item, "nothing to tap")
         for (let a = item.parent; a; a = a.parent) {
             if (a.contentItem !== undefined && a.contentY !== undefined) {
@@ -1126,7 +1130,6 @@ TestCase {
                     a.contentY = Math.max(0, Math.min(a.contentHeight - a.height, a.contentY + p.y - Units.mm(2)))
             }
         }
-        mouseClick(item)
     }
     function pick(page, row, choice) {
         tap(H.byName(page, row))
@@ -1145,6 +1148,194 @@ TestCase {
         verify(H.byName(page, "aboutButton"))
         compare(H.byName(page, "editOverlaysButton"), null)
         compare(H.byName(page, "row-touchLock"), null)
+    }
+
+    // ---- account section and phone tracks (account sync) ----
+    QtObject {
+        id: accountStub
+        property string state: "signedOut"
+        property string email: ""
+        property string userCode: ""
+        property string verificationUrl: ""
+        property string message: ""
+        property int signIns: 0
+        property int cancels: 0
+        property int signOuts: 0
+        function signIn() { signIns++ }
+        function cancelSignIn() { cancels++ }
+        function signOut() { signOuts++; state = "signedOut" }
+    }
+    QtObject {
+        id: syncStub
+        property string status: "Last sync: 2:20 PM"
+        property int pending: 0
+        property bool running: false
+        property var phoneSummary: ({ count: 0, firstMs: 0, lastMs: 0 })
+        property int syncs: 0
+        function syncNow() { syncs++ }
+        function pendingForSignOut() { return pending }
+    }
+    function makeAccountSettings(w, h) {
+        accountStub.state = "signedOut"
+        accountStub.message = ""
+        accountStub.signOuts = 0
+        syncStub.pending = 0
+        const page = createTemporaryObject(settingsComp, testCase,
+            { width: w || 1200, height: h || 800, settings: fixture.settings, account: accountStub, sync: syncStub })
+        verify(page, "SettingsPage")
+        return page
+    }
+    function shown(page, name) {
+        const it = H.byName(page, name)
+        return it !== null && it.visible
+    }
+
+    function test_accountStates() {
+        const page = makeAccountSettings()
+        verify(shown(page, "accountHeader"))
+        compare(H.byName(page, "accountHeader").text, "Account")
+        // signed out: Sign in, and the message only when there is one
+        verify(shown(page, "accountSignIn"))
+        verify(!shown(page, "accountMessage"))
+        verify(!shown(page, "accountCode"))
+        verify(!shown(page, "accountSignOut"))
+        accountStub.message = "Account sign-in is not set up in this build."
+        verify(shown(page, "accountMessage"))
+        compare(H.byName(page, "accountMessage").text, "Account sign-in is not set up in this build.")
+        tap(H.byName(page, "accountSignIn"))
+        compare(accountStub.signIns, 1)
+        // waiting for the code
+        accountStub.state = "waitingForCode"
+        accountStub.verificationUrl = "https://www.google.com/device"
+        accountStub.userCode = "ABCD-EFGH"
+        verify(!shown(page, "accountSignIn"))
+        compare(H.byName(page, "accountGoTo").text, "Scan, or go to https://www.google.com/device, and enter")
+        compare(H.byName(page, "accountCode").text, "ABCD-EFGH")
+        // a QR code of the address, so the phone need not type it; at least 25 mm across
+        const qr = H.byName(page, "accountQr")
+        verify(shown(page, "accountQr"))
+        compare(qr.text, "https://www.google.com/device")
+        verify(qr.modules >= 21)
+        verify(qr.width >= Units.mm(25) - 1 && qr.height === qr.width)
+        // drawn to scale: every module is its cell size within 1 px, and modules tile with no gap or overlap
+        // (the Canvas draws module i from edge(i) to edge(i + 1); grabImage does not see Canvas paint offscreen)
+        const cell = qr.width / (qr.modules + 8)
+        compare(qr.edge(-4), 0)
+        compare(qr.edge(qr.modules + 4), Math.round(qr.width))
+        for (let i = -4; i < qr.modules + 4; ++i)
+            verify(Math.abs(qr.edge(i + 1) - qr.edge(i) - cell) <= 1, "module " + i)
+        // 8 mm cap height: the font is at least 8 mm / 0.7 tall
+        verify(H.byName(page, "accountCode").font.pixelSize >= Units.mm(8) / 0.7 - 1)
+        tap(H.byName(page, "accountCancel"))
+        compare(accountStub.cancels, 1)
+        // signed in
+        accountStub.state = "signedIn"
+        accountStub.email = "jeremy@example.com"
+        verify(!shown(page, "accountCode"))
+        compare(H.byName(page, "accountSignedInAs").text, "Signed in as jeremy@example.com")
+        compare(H.byName(page, "accountStatus").text, "Last sync: 2:20 PM")
+        verify(!shown(page, "accountPending")) // nothing waiting
+        syncStub.pending = 3
+        verify(shown(page, "accountPending"))
+        compare(H.byName(page, "accountPending").text, "3 items waiting")
+        syncStub.pending = 1
+        compare(H.byName(page, "accountPending").text, "1 item waiting")
+        tap(H.byName(page, "accountSyncNow"))
+        compare(syncStub.syncs, 1)
+        syncStub.pending = 0
+    }
+
+    function test_accountControlsKeepTheFloor_data() { return H.sizes() }
+    function test_accountControlsKeepTheFloor(data) {
+        Units.windowWidth = data.w
+        Units.windowHeight = data.h
+        Units.diagonalIn = data.diagIn
+        for (const st of ["signedOut", "waitingForCode", "signedIn"]) {
+            const page = makeAccountSettings(data.w - Units.mm(17), data.h)
+            accountStub.state = st
+            H.checkBigButtons(testCase, Units, page)
+            const section = H.byName(page, "accountSection")
+            verify(section.visible)
+            const buttons = H.findAll(section, it => it.isBigButton === true && it.visible)
+            verify(buttons.length >= 1, st)
+        }
+    }
+
+    function test_signOutConfirm() {
+        const page = makeAccountSettings()
+        accountStub.state = "signedIn"
+        accountStub.email = "jeremy@example.com"
+        // nothing waiting: signs out at once, no confirm
+        syncStub.pending = 0
+        tap(H.byName(page, "accountSignOut"))
+        compare(accountStub.signOuts, 1)
+        verify(!shown(page, "signOutConfirm"))
+        // 3 waiting: asks first
+        accountStub.state = "signedIn"
+        syncStub.pending = 3
+        tap(H.byName(page, "accountSignOut"))
+        verify(shown(page, "signOutConfirm"))
+        compare(H.byName(page, "signOutConfirmText").text, "3 items haven't synced yet. Sign out anyway?")
+        compare(accountStub.signOuts, 1)
+        tap(H.byName(page, "signOutConfirmNo"))
+        verify(!shown(page, "signOutConfirm"))
+        compare(accountStub.signOuts, 1)
+        // one waiting: singular, and Sign out goes through
+        syncStub.pending = 1
+        tap(H.byName(page, "accountSignOut"))
+        compare(H.byName(page, "signOutConfirmText").text, "1 item hasn't synced yet. Sign out anyway?")
+        tap(H.byName(page, "signOutConfirmYes"))
+        compare(accountStub.signOuts, 2)
+        verify(!shown(page, "signOutConfirm"))
+        syncStub.pending = 0
+    }
+
+    function test_accountProjectLongPress() {
+        const page = makeAccountSettings()
+        fixture.settings.accountProject = "wa-creel"
+        verify(!shown(page, "settingsList"))
+        reveal(H.byName(page, "accountHeader"))
+        mouseClick(H.byName(page, "accountHeader")) // a tap does not open it
+        verify(!shown(page, "settingsList"))
+        mousePress(H.byName(page, "accountHeader"))
+        wait(1200)
+        mouseRelease(H.byName(page, "accountHeader"))
+        verify(shown(page, "settingsList"))
+        tap(H.byName(page, "choice-wa-creel-staging"))
+        compare(fixture.settings.accountProject, "wa-creel-staging")
+        fixture.settings.accountProject = "wa-creel"
+    }
+
+    function test_accountHiddenWithoutASession() {
+        const page = createTemporaryObject(settingsComp, testCase, { width: 1200, height: 800, settings: fixture.settings })
+        verify(!shown(page, "accountSection"))
+    }
+
+    function test_phoneTracksRow() {
+        const page = createTemporaryObject(tracksComp, testCase,
+            { width: 1200, height: 800, tracks: fixture.tracksController, settings: fixture.settings, sync: syncStub })
+        verify(page, "TracksPage")
+        syncStub.phoneSummary = ({ count: 0, firstMs: 0, lastMs: 0 })
+        verify(!shown(page, "phoneTracksRow"))
+        syncStub.phoneSummary = ({ count: 1234, firstMs: new Date(2026, 11, 6, 14, 20).getTime(),
+                                   lastMs: new Date(2026, 11, 6, 16, 5).getTime() })
+        verify(shown(page, "phoneTracksRow"))
+        const text = rowTexts(H.byName(page, "phoneTracksRow"))
+        verify(text.indexOf("Phone tracks") >= 0, text)
+        verify(text.indexOf("1234 points") >= 0, text)
+        verify(text.indexOf("2:20 PM") >= 0 && text.indexOf("4:05 PM") >= 0, text)
+        syncStub.phoneSummary = ({ count: 1, firstMs: new Date(2026, 11, 6, 14, 20).getTime(),
+                                   lastMs: new Date(2026, 11, 6, 14, 20).getTime() })
+        const one = rowTexts(H.byName(page, "phoneTracksRow"))
+        verify(one.indexOf("1 point,") >= 0 && one.indexOf("1 points") < 0, one)
+        // no Delete button on the phone row, and Show or Hide follows the setting
+        compare(H.findAll(H.byName(page, "phoneTracksRow"), it => it.text === "Delete").length, 0)
+        fixture.settings.phoneTracksVisible = true
+        compare(H.byName(page, "phoneTracksToggle").text, "Hide")
+        tap(H.byName(page, "phoneTracksToggle"))
+        compare(fixture.settings.phoneTracksVisible, false)
+        compare(H.byName(page, "phoneTracksToggle").text, "Show")
+        fixture.settings.phoneTracksVisible = true
     }
 
     function test_lineToggles() {

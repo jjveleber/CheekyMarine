@@ -2,6 +2,7 @@
 #include "core/CallDay.h"
 #include "core/CallModel.h"
 #include "core/FishingCall.h"
+#include "core/PhotoFiles.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/VesselModel.h"
@@ -10,6 +11,7 @@
 #include <QLocale>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QUrl>
 #include <QUuid>
 #include <algorithm>
 
@@ -150,6 +152,7 @@ QString CatchLog::logCatch()
     m_live.append(c);
     std::stable_sort(m_live.begin(), m_live.end(), [](const Catch& a, const Catch& b) { return a.time < b.time; });
     emit catchesChanged();
+    emit edited();
     return c.id;
 }
 
@@ -164,6 +167,7 @@ bool CatchLog::edit(const QString& id, const std::function<bool(Catch&)>& change
     if (c.deleted) m_live.removeAt(i);
     else m_live[i] = c;
     emit catchesChanged();
+    emit edited();
     return true;
 }
 
@@ -191,13 +195,26 @@ bool CatchLog::setOutcome(const QString& id, const QString& outcome)
 
 bool CatchLog::remove(const QString& id)
 {
-    return edit(id, [](Catch& c) {
+    const bool ok = edit(id, [](Catch& c) {
         c.deleted = true;
         return true;
     });
+    if (ok && m_photos) m_photos->removeCatch(id); // a deleted catch keeps no photo files
+    return ok;
+}
+
+void CatchLog::reload()
+{
+    m_live = m_store.live();
+    emit catchesChanged();
 }
 
 QString CatchLog::newestId() const { return m_live.isEmpty() ? QString() : m_live.last().id; }
+
+void CatchLog::setPhotoDir(const QString& dir)
+{
+    m_photos = dir.isEmpty() ? nullptr : std::make_shared<PhotoFiles>(dir);
+}
 
 QVariantMap CatchLog::info(const QString& id) const
 {
@@ -230,5 +247,8 @@ QVariantMap CatchLog::info(const QString& id) const
         {QStringLiteral("position"), formatValue(Field::Position, s, {}).replace(QLatin1Char('\n'), QStringLiteral(", "))},
         {QStringLiteral("area"), area},
         {QStringLiteral("species"), c.species},
-        {QStringLiteral("outcome"), c.outcome}};
+        {QStringLiteral("outcome"), c.outcome},
+        {QStringLiteral("photo"),
+         m_photos && c.hasPhoto && m_photos->has(c.id, c.photoVersion) ? QUrl::fromLocalFile(m_photos->path(c.id, c.photoVersion)).toString()
+                                                                      : QString()}};
 }

@@ -15,3 +15,6 @@ __pycache__/
 
 # Playwright MCP browser logs and snapshots
 .playwright-mcp/
+
+# Google TV sign-in client secrets for local plotter builds (repo is public)
+plotter/account-secrets.cmake

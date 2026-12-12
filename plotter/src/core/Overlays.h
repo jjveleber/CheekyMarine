@@ -10,6 +10,7 @@
 namespace OverlayIds {
 inline constexpr const char* kOwnSource = "cm-own";
 inline constexpr const char* kTracksSource = "cm-tracks";        // finished visible tracks
+inline constexpr const char* kPhoneTracksSource = "cm-tracks-phone"; // the phone's tracks, pulled from the account
 inline constexpr const char* kActiveTrackSource = "cm-track-active"; // the track being recorded
 inline constexpr const char* kAisSource = "cm-ais";
 inline constexpr const char* kBoatImage = "cm-boat";
@@ -68,3 +69,6 @@ QColor towardBlack(const QColor& c, double t);
 // The track color for a palette: the owner's choice by day, dimmed toward black at dusk, a fixed
 // dim amber at night.
 QColor trackColour(const QColor& chosen, const QString& palette);
+// The phone tracks' color: orange by day, dimmed toward black at dusk, a dim amber at night
+// (apart from the boat's own track color in every palette).
+QColor phoneTrackColour(const QString& palette);

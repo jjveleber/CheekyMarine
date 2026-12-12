@@ -3,6 +3,7 @@
 #include "core/CallStore.h"
 #include "core/Catches.h"
 #include "core/FishingCall.h"
+#include "core/PhotoFiles.h"
 #include "core/Settings.h"
 #include "core/Store.h"
 #include "core/VesselModel.h"
@@ -241,6 +242,27 @@ private slots:
         r.remake();
         QCOMPARE(r.settings->deviceId(), first);
     }
+    void infoPhotoUrl()
+    {
+        Rig r;
+        const CallArea c = r.area(kEast);
+        r.at(c.centroid.lat, c.centroid.lon);
+        const QString id = r.log->logCatch();
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString()); // no photo dir set
+        r.log->setPhotoDir(r.tmp.path() + "/photos");
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString());
+        Catch with = *r.cstore->get(id);
+        with.hasPhoto = true;
+        with.photoVersion = "v1";
+        QVERIFY(r.cstore->save(with));
+        r.log->reload();
+        QCOMPARE(r.log->info(id).value("photo").toString(), QString()); // version known, file not there yet
+        PhotoFiles(r.tmp.path() + "/photos").write(id, "v1", QByteArray("\xFF\xD8", 2));
+        QCOMPARE(r.log->info(id).value("photo").toString(), QUrl::fromLocalFile(r.tmp.path() + "/photos/" + id + "/v1.jpg").toString());
+        QVERIFY(r.log->info(id).value("photo").toString().startsWith("file://"));
+        QVERIFY(r.log->remove(id)); // deleting the catch takes its files
+        QVERIFY(!PhotoFiles(r.tmp.path() + "/photos").has(id, "v1"));
+    }
     void infoTexts()
     {
         Rig r;
@@ -307,6 +329,35 @@ private slots:
         r.now = r.now.addSecs(60);
         const QString b = r.log->logCatch();
         QCOMPARE(r.log->newestId(), b);
+    }
+    void editedOnlyOnUserEdits()
+    {
+        Rig r;
+        r.at(47.7455, -122.4396);
+        QSignalSpy edited(r.log.get(), &CatchLog::edited);
+        QSignalSpy changed(r.log.get(), &CatchLog::catchesChanged);
+        const QString id = r.log->logCatch();
+        QCOMPARE(edited.count(), 1);
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->setSpecies(id, "Coho"));
+        QCOMPARE(edited.count(), 2);
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->setOutcome(id, "released"));
+        QCOMPARE(edited.count(), 3);
+        // A write behind the log's back, then reload: catchesChanged yes, edited no.
+        Catch c = *r.cstore->get(id);
+        c.species = "Chum";
+        c.updatedAt += 10;
+        QVERIFY(r.cstore->save(c));
+        edited.clear();
+        changed.clear();
+        r.log->reload();
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(edited.count(), 0);
+        QCOMPARE(r.log->live().first().species, QStringLiteral("Chum"));
+        r.now = r.now.addSecs(1);
+        QVERIFY(r.log->remove(id));
+        QCOMPARE(edited.count(), 1);
     }
 };
 

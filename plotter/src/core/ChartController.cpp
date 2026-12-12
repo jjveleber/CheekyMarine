@@ -68,14 +68,28 @@ QJsonObject trackLayer(const char* json, const QColor& colour, const QString& ty
     return layer;
 }
 
+// The phone tracks line: solid, in its own color, shown or hidden by the setting.
+QJsonObject phoneLayer(const QColor& colour, bool visible) {
+    QJsonObject layer = line(parse(R"({"id":"cm-tracks-phone-line","type":"line","source":"cm-tracks-phone",
+            "filter":["==",["get","kind"],"track"],
+            "layout":{"line-join":"round"},
+            "paint":{"line-width":2.5}})"), colour);
+    QJsonObject layout = layer[QStringLiteral("layout")].toObject();
+    layout[QStringLiteral("visibility")] = visible ? "visible" : "none";
+    layer[QStringLiteral("layout")] = layout;
+    return layer;
+}
+
 // Runtime layers, bottom first: tracks, active track, AIS, own ship (topmost), in the palette's overlay
 // colours; the track layers take `trackColor` (night overrides it) and `trackType`.
-QList<QJsonObject> runtimeLayers(const OverlayColours& c, const QColor& trackColor, const QString& trackType) {
+QList<QJsonObject> runtimeLayers(const OverlayColours& c, const QColor& trackColor, const QString& trackType,
+                                 const QColor& phoneColor, bool phoneVisible) {
     return {
         trackLayer(R"({"id":"cm-tracks-line","type":"line","source":"cm-tracks",
             "filter":["==",["get","kind"],"track"],
             "layout":{"line-join":"round"},
             "paint":{"line-width":2.5}})", trackColor, trackType),
+        phoneLayer(phoneColor, phoneVisible),
         trackLayer(R"({"id":"cm-track-active-line","type":"line","source":"cm-track-active",
             "filter":["==",["get","kind"],"track"],
             "layout":{"line-join":"round"},
@@ -405,6 +419,11 @@ ChartController::ChartController(ChartMap& map, Settings& settings, VesselModel&
         connect(&m_settings, signal, this, &ChartController::pushOwnShip);
     connect(&m_settings, &Settings::trackColorChanged, this, &ChartController::applyTrackStyle);
     connect(&m_settings, &Settings::trackLineTypeChanged, this, &ChartController::applyTrackStyle);
+    connect(&m_settings, &Settings::phoneTracksVisibleChanged, this, [this] {
+        if (m_ready)
+            m_map.setLayoutProperty(QStringLiteral("cm-tracks-phone-line"), QStringLiteral("visibility"),
+                                    m_settings.phoneTracksVisible() ? "visible" : "none");
+    });
     connect(&m_vessel, &VesselModel::changed, this, &ChartController::onVessel);
     connect(&m_ais, &QAbstractItemModel::modelReset, this, &ChartController::pushAis);
 
@@ -460,6 +479,11 @@ void ChartController::setImages(const QHash<QString, QImage>& images) {
 void ChartController::setTracks(const QList<QList<LatLon>>& tracks) {
     m_tracks = tracks;
     if (m_ready) pushGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
+}
+
+void ChartController::setPhoneTracks(const QList<QList<LatLon>>& tracks) {
+    m_phoneTracks = tracks;
+    if (m_ready) pushGeoJson(OverlayIds::kPhoneTracksSource, tracksGeoJson(m_phoneTracks));
 }
 
 void ChartController::setActiveTrack(const QList<LatLon>& points) {
@@ -538,12 +562,14 @@ void ChartController::onStyleLoaded() {
     m_camera.reset();
     for (auto it = m_images.cbegin(); it != m_images.cend(); ++it) m_map.addImage(it.key(), it.value());
     pushGeoJson(OverlayIds::kTracksSource, tracksGeoJson(m_tracks));
+    pushGeoJson(OverlayIds::kPhoneTracksSource, tracksGeoJson(m_phoneTracks));
     pushGeoJson(OverlayIds::kActiveTrackSource, tracksGeoJson({m_seedTrack + m_activeTrack}));
     pushGeoJson(OverlayIds::kAisSource, aisGeoJson(m_ais.targets(), m_vessel.state()));
     pushGeoJson(OverlayIds::kOwnSource, ownShipGeoJson(shownState(), ownShipOptions()));
     for (const QJsonObject& layer : runtimeLayers(overlayColours(m_palette),
                                                          trackColour(QColor(m_settings.trackColor()), m_palette),
-                                                         m_settings.trackLineType())) m_map.addLayer(layer);
+                                                         m_settings.trackLineType(), phoneTrackColour(m_palette),
+                                                         m_settings.phoneTracksVisible())) m_map.addLayer(layer);
     if (m_callAreas) addCallLayers(); // after the runtime layers: the fallback goes below them
     pushGeoJson(OverlayIds::kCatchesSource, catchesGeoJson(m_catches));
     m_map.addLayer(catchLayer(), QStringLiteral("cm-ais-vector")); // above tracks and call areas, below AIS and own ship

@@ -140,7 +140,7 @@ private slots:
         for (const char* tbl : {"schema_version", "settings", "tracks", "track_points", "views"})
             QCOMPARE(scalar((*s)->db(), QStringLiteral("SELECT count(*) FROM sqlite_master WHERE name='%1'").arg(tbl)),
                      QStringLiteral("1"));
-        QCOMPARE(scalar((*s)->db(), "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.3.0"));
+        QCOMPARE(scalar((*s)->db(), "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.4.0"));
         QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM views"), QStringLiteral("3"));
     }
     // A fresh file is seeded with the shipped views, in order.
@@ -169,7 +169,7 @@ private slots:
         QVERIFY(s.has_value());
         const QSqlDatabase db = (*s)->db();
         QCOMPARE((*s)->schemaVersion(), Store::kSchemaVersion);
-        QCOMPARE(scalar(db, "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.3.0"));
+        QCOMPARE(scalar(db, "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.4.0"));
         QCOMPARE(scalar(db, "SELECT count(*) FROM views"), QStringLiteral("3"));
         const View nav = viewFromJson(viewRow(db, 0));
         QCOMPARE(nav.id, QStringLiteral("shipped-nav"));
@@ -186,7 +186,7 @@ private slots:
     void favouriteKeyBecomesFavoriteAt120() {
         QTemporaryDir t;
         { QVERIFY(Store::open(t.path()).has_value()); }
-        rawExec(t.path(), {"DROP TABLE catches", "UPDATE schema_version SET minor=1",
+        rawExec(t.path(), {"DROP TABLE catches", "DROP TABLE sync_state", "DROP TABLE remote_track_points", "ALTER TABLE tracks DROP COLUMN uploaded_to", "UPDATE schema_version SET minor=1",
                            R"(UPDATE views SET json='{"id":"shipped-nav","name":"Navigation","favourite":true,"slots":[],"cells":{}}' WHERE ord=0)"});
         auto s = Store::open(t.path());
         QVERIFY(s.has_value());
@@ -209,23 +209,24 @@ private slots:
         }
         QVERIFY(found);
     }
-    void catchesTableAt130() {
+    void catchesTableAt140() {
         QTemporaryDir t;
         auto s = Store::open(t.path());
         QVERIFY(s.has_value());
-        QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 3, 0));
+        QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 4, 0));
         struct Col { const char* name; const char* type; int notnull; const char* dflt; };
         const Col want[] = {{"id", "TEXT", 0, ""}, {"time", "TEXT", 1, ""}, {"lat", "REAL", 1, ""},
                             {"lon", "REAL", 1, ""}, {"accuracy", "REAL", 0, ""}, {"species", "TEXT", 0, ""},
                             {"outcome", "TEXT", 0, ""}, {"has_photo", "INTEGER", 1, "0"},
                             {"photo_version", "TEXT", 0, ""}, {"photo_removed", "TEXT", 0, ""},
                             {"device_id", "TEXT", 1, ""}, {"updated_at", "INTEGER", 1, ""},
-                            {"model", "TEXT", 0, ""}, {"deleted", "INTEGER", 1, "0"}};
+                            {"model", "TEXT", 0, ""}, {"deleted", "INTEGER", 1, "0"},
+                            {"synced_updated_at", "INTEGER", 0, ""}};
         QSqlQuery q((*s)->db());
         QVERIFY(q.exec("PRAGMA table_info(catches)"));
         int i = 0;
         while (q.next()) {
-            QVERIFY(i < 14);
+            QVERIFY(i < 15);
             QCOMPARE(q.value(0).toInt(), i);
             QCOMPARE(q.value(1).toString(), QString::fromLatin1(want[i].name));
             QCOMPARE(q.value(2).toString(), QString::fromLatin1(want[i].type));
@@ -234,7 +235,27 @@ private slots:
             QCOMPARE(q.value(5).toInt(), i == 0 ? 1 : 0);
             ++i;
         }
-        QCOMPARE(i, 14);
+        QCOMPARE(i, 15);
+    }
+    void migrates130to140() {
+        QTemporaryDir t;
+        {
+            auto s = Store::open(t.path());
+            QVERIFY(s.has_value());
+        }
+        rawExec(t.path(), {"DROP TABLE sync_state", "DROP TABLE remote_track_points",
+                           "ALTER TABLE catches DROP COLUMN synced_updated_at",
+                           "ALTER TABLE tracks DROP COLUMN uploaded_to", "UPDATE schema_version SET minor=3",
+                           "INSERT INTO catches(id, time, lat, lon, device_id, updated_at) VALUES('c1', 't', 1, 2, 'd', 5)",
+                           "INSERT INTO tracks(id, name, started, ended, visible) VALUES(7, 'n', 1, 2, 1)"});
+        auto s = Store::open(t.path());
+        QVERIFY(s.has_value());
+        QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 4, 0));
+        QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM catches WHERE id='c1' AND synced_updated_at IS NULL"),
+                 QStringLiteral("1"));
+        QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM tracks WHERE id=7 AND uploaded_to IS NULL"), QStringLiteral("1"));
+        QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM sync_state"), QStringLiteral("0"));
+        QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM remote_track_points"), QStringLiteral("0"));
     }
     void a120FileGetsCatches() {
         QTemporaryDir t;
@@ -244,10 +265,10 @@ private slots:
             QVERIFY(s.has_value());
             before = scalar((*s)->db(), "SELECT group_concat(json, '|') FROM (SELECT json FROM views ORDER BY ord)");
         }
-        rawExec(t.path(), {"DROP TABLE catches", "UPDATE schema_version SET minor=2"});
+        rawExec(t.path(), {"DROP TABLE catches", "DROP TABLE sync_state", "DROP TABLE remote_track_points", "ALTER TABLE tracks DROP COLUMN uploaded_to", "UPDATE schema_version SET minor=2"});
         auto s = Store::open(t.path());
         QVERIFY(s.has_value());
-        QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 3, 0));
+        QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 4, 0));
         QCOMPARE(scalar((*s)->db(), "SELECT count(*) FROM catches"), QStringLiteral("0"));
         QCOMPARE(scalar((*s)->db(), "SELECT group_concat(json, '|') FROM (SELECT json FROM views ORDER BY ord)"), before);
     }
@@ -305,15 +326,15 @@ private slots:
     void newerMinorOpensAndIsNotLowered() {
         QTemporaryDir t;
         { QVERIFY(Store::open(t.path()).has_value()); }
-        rawExec(t.path(), {"UPDATE schema_version SET minor=4"});
+        rawExec(t.path(), {"UPDATE schema_version SET minor=9"});
         {
             auto s = Store::open(t.path());
             QVERIFY(s.has_value());
-            QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 4, 0));
+            QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 9, 0));
         }
         auto s = Store::open(t.path());
         QVERIFY(s.has_value());
-        QCOMPARE(scalar((*s)->db(), "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.4.0"));
+        QCOMPARE(scalar((*s)->db(), "SELECT major||'.'||minor||'.'||patch FROM schema_version"), QStringLiteral("1.9.0"));
     }
     void randomBytesIsCorrupt() {
         QTemporaryDir t;
@@ -366,14 +387,14 @@ private slots:
         const QRegularExpression warning("2 schema_version rows");
         QTemporaryDir t;
         { QVERIFY(Store::open(t.path()).has_value()); }
-        rawExec(t.path(), {"INSERT INTO schema_version VALUES(1, 4, 0)"});
+        rawExec(t.path(), {"INSERT INTO schema_version VALUES(1, 9, 0)"});
         {
             QTest::ignoreMessage(QtWarningMsg, warning);
             auto s = Store::open(t.path());
             QVERIFY(s.has_value());
-            QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 4, 0));
+            QCOMPARE((*s)->schemaVersion(), QVersionNumber(1, 9, 0));
         }
-        rawExec(t.path(), {"DELETE FROM schema_version WHERE minor = 4", "INSERT INTO schema_version VALUES(2, 0, 0)"});
+        rawExec(t.path(), {"DELETE FROM schema_version WHERE minor = 9", "INSERT INTO schema_version VALUES(2, 0, 0)"});
         QTest::ignoreMessage(QtWarningMsg, warning);
         auto s = Store::open(t.path());
         QVERIFY(!s.has_value());

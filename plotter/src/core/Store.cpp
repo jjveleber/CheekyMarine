@@ -30,7 +30,7 @@ QSqlError execAll(QSqlDatabase& db, std::initializer_list<const char*> sqls) {
     return {};
 }
 
-const std::array<Migration, 4> kMigrations{{
+const std::array<Migration, 5> kMigrations{{
     {QVersionNumber(1, 0, 0),
      [](QSqlDatabase& db) {
          return execAll(db, {
@@ -75,6 +75,15 @@ const std::array<Migration, 4> kMigrations{{
              "accuracy REAL, species TEXT, outcome TEXT, has_photo INTEGER NOT NULL DEFAULT 0, photo_version TEXT, "
              "photo_removed TEXT, device_id TEXT NOT NULL, updated_at INTEGER NOT NULL, model TEXT, "
              "deleted INTEGER NOT NULL DEFAULT 0)"});
+     }},
+    {QVersionNumber(1, 4, 0),
+     [](QSqlDatabase& db) {
+         return execAll(db, {
+             "ALTER TABLE catches ADD COLUMN synced_updated_at INTEGER",
+             "ALTER TABLE tracks ADD COLUMN uploaded_to REAL",
+             "CREATE TABLE sync_state(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+             "CREATE TABLE remote_track_points(device_id TEXT NOT NULL, t INTEGER NOT NULL, lat REAL NOT NULL, "
+             "lon REAL NOT NULL, PRIMARY KEY(device_id, t))"});
      }},
 }};
 
