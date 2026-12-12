@@ -2541,6 +2541,32 @@ TestCase {
         compare(item(main, "chartPage").sheetCatch, "")
     }
 
+    // Every button on the catch sheet shows its whole label (CapnButts showed "Dele..." and "Canc...").
+    // Plus CapnButts as it runs: Wayland at scale 1.333 gives a 1440x960 window, panel set to 13.3".
+    function test_catchButtonsNotElided_data() {
+        return H.sizes().concat([{ tag: "1440x960 13.3in", w: 1440, h: 960, diagIn: 13.3 }])
+    }
+    function test_catchButtonsNotElided(data) {
+        fixture.settings.panelDiagonalIn = data.diagIn
+        // No clicks: on a real Wayland window a synthesized click can miss, so the sheet opens
+        // the --sheet catch way and the confirm row is set directly.
+        fixture.views.currentId = "shipped-fish"
+        catchStub.add("c3")
+        catchStub.newest = "c3"
+        const main = makeMain(data.w, data.h, callStub, catchStub, { sheet: "catch" })
+        const sheet = item(main, "catchSheet")
+        tryVerify(() => sheet.visible)
+        sheet.confirming = true
+        waitForRendering(sheet)
+        const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible && it.text !== "")
+        const names = buttons.map(b => b.objectName)
+        verify(names.includes("catchDeleteYes") && names.includes("catchDeleteNo"), "the case: the confirm row is shown")
+        verify(names.includes("catchOutcome-released"), "the case: the outcome buttons are shown")
+        for (const b of buttons)
+            verify(!b.contentItem.truncated, b.objectName + " \"" + b.text + "\" elided at width " + b.width
+                   + " (needs " + b.implicitWidth + ")")
+    }
+
     // --sheet catch (dev aid): the newest catch's sheet opens once the Fishing view loads.
     function test_sheetCatchOpensNewest() {
         fixture.views.currentId = "shipped-fish"

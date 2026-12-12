@@ -8,7 +8,9 @@ Button {
     readonly property bool isBigButton: true
     property real minimumSize: Units.mm(12)
 
-    implicitWidth: Math.max(minimumSize, implicitContentWidth + leftPadding + rightPadding)
+    // Half a pixel of slack: the label lays its text out in 1/64 px steps, so at some sizes a
+    // width of exactly the text's width elides it ("Cancel" showed "Canc..." on CapnButts, #177).
+    implicitWidth: Math.max(minimumSize, Math.ceil(implicitContentWidth + leftPadding + rightPadding + 0.5))
     implicitHeight: Math.max(minimumSize, implicitContentHeight + topPadding + bottomPadding)
     padding: Units.mm(2)
     font.pixelSize: Units.mm(4)
