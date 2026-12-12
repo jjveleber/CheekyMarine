@@ -2544,9 +2544,15 @@ TestCase {
     // Every button on the catch sheet shows its whole label (CapnButts showed "Dele..." and "Canc...").
     function test_catchButtonsNotElided_data() { return H.sizes() }
     function test_catchButtonsNotElided(data) {
-        const main = fishMain(data.w, data.h)
-        const sheet = logOne(main)
-        catchTap(main, "catchDelete")
+        // No clicks: on a real Wayland window a synthesized click can miss, so the sheet opens
+        // the --sheet catch way and the confirm row is set directly.
+        fixture.views.currentId = "shipped-fish"
+        catchStub.add("c3")
+        catchStub.newest = "c3"
+        const main = makeMain(data.w, data.h, callStub, catchStub, { sheet: "catch" })
+        const sheet = item(main, "catchSheet")
+        tryVerify(() => sheet.visible)
+        sheet.confirming = true
         waitForRendering(sheet)
         const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible && it.text !== "")
         verify(buttons.length >= 4, "the case: outcome and confirm buttons")
