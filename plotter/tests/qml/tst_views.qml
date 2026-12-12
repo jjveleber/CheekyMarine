@@ -2541,6 +2541,20 @@ TestCase {
         compare(item(main, "chartPage").sheetCatch, "")
     }
 
+    // Every button on the catch sheet shows its whole label (CapnButts showed "Dele..." and "Canc...").
+    function test_catchButtonsNotElided_data() { return H.sizes() }
+    function test_catchButtonsNotElided(data) {
+        const main = fishMain(data.w, data.h)
+        const sheet = logOne(main)
+        catchTap(main, "catchDelete")
+        waitForRendering(sheet)
+        const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible && it.text !== "")
+        verify(buttons.length >= 4, "the case: outcome and confirm buttons")
+        for (const b of buttons)
+            verify(!b.contentItem.truncated, b.objectName + " \"" + b.text + "\" elided at width " + b.width
+                   + " (needs " + b.implicitWidth + ")")
+    }
+
     // --sheet catch (dev aid): the newest catch's sheet opens once the Fishing view loads.
     function test_sheetCatchOpensNewest() {
         fixture.views.currentId = "shipped-fish"
