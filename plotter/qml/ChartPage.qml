@@ -43,7 +43,7 @@ Item {
     // The selected slot's handle dragged: where its inner corner (or edge midpoint) would be, in
     // page coordinates.
     signal handleDragged(string slotId, real innerX, real innerY)
-    signal plainTap()                  // a tap on the chart that is not on an AIS target
+    signal plainTap()                  // a tap on the chart on water or an area: not an AIS target or catch pin
     property QtObject call: null       // FishingCall, or null: no day bar, clock button or chip
     property QtObject catchLog: null   // CatchLog, or null: no fish button, catch sheet or pin taps
 
@@ -295,8 +295,9 @@ Item {
         }
         // A tap (not a pan) picks the nearest AIS target within 8 mm; a miss changes nothing and is
         // a plain tap, unless it is on a catch pin within 8 mm (catches shown), which opens the catch
-        // sheet, or else on a fishing area (areas shown), which opens the area sheet; a tap that
-        // opens neither closes an open sheet. A hold as long as the slot hold is no tap.
+        // sheet, or else on a fishing area (areas shown), which opens the area sheet and is a plain
+        // tap too, so the tab bar comes back (#182); a tap that opens neither closes an open sheet.
+        // A hold as long as the slot hold is no tap.
         TapHandler {
             longPressThreshold: 0.6
             onTapped: (eventPoint) => {
@@ -309,8 +310,10 @@ Item {
                         area = page.call.areaAt(c.lat, c.lon)
                     }
                     if (pin !== "") page.openCatch(pin)
-                    else if (area !== "") page.openArea(area)
-                    else {
+                    else if (area !== "") {
+                        page.openArea(area)
+                        page.plainTap()
+                    } else {
                         page.closeArea()
                         page.closeCatch()
                         page.plainTap()
