@@ -2542,8 +2542,12 @@ TestCase {
     }
 
     // Every button on the catch sheet shows its whole label (CapnButts showed "Dele..." and "Canc...").
-    function test_catchButtonsNotElided_data() { return H.sizes() }
+    // Plus CapnButts as it runs: Wayland at scale 1.333 gives a 1440x960 window, panel set to 13.3".
+    function test_catchButtonsNotElided_data() {
+        return H.sizes().concat([{ tag: "1440x960 13.3in", w: 1440, h: 960, diagIn: 13.3 }])
+    }
     function test_catchButtonsNotElided(data) {
+        fixture.settings.panelDiagonalIn = data.diagIn
         // No clicks: on a real Wayland window a synthesized click can miss, so the sheet opens
         // the --sheet catch way and the confirm row is set directly.
         fixture.views.currentId = "shipped-fish"
