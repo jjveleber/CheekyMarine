@@ -14,6 +14,8 @@ bool isOfflineError(QNetworkReply::NetworkError e)
     case QNetworkReply::NetworkSessionFailedError:
     case QNetworkReply::UnknownNetworkError:
     case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::TimeoutError:
+    case QNetworkReply::OperationCanceledError: // Qt 6 reports a setTransferTimeout expiry this way
         return true;
     default:
         return false;

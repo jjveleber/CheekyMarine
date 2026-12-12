@@ -1,4 +1,5 @@
 #include "FakeHttpClient.h"
+#include "core/HttpClient.h"
 #include <QtTest>
 
 class TstHttpClient : public QObject {
@@ -39,6 +40,25 @@ private slots:
         QCOMPARE(f.sent[0].method, QByteArray("PATCH"));
         QCOMPARE(f.sent[0].body, QByteArray("{\"a\":1}"));
         QCOMPARE(f.sent[0].headers.value("Authorization"), QByteArray("Bearer t"));
+    }
+    void offlineErrors_data()
+    {
+        QTest::addColumn<QNetworkReply::NetworkError>("error");
+        QTest::addColumn<bool>("offline");
+        QTest::newRow("host not found") << QNetworkReply::HostNotFoundError << true;
+        QTest::newRow("unknown network") << QNetworkReply::UnknownNetworkError << true;
+        // Qt 6 ends a request that hits setTransferTimeout with OperationCanceledError: with no
+        // network the 20 s timeout is often the only answer, so it reads as offline (CapnButts, 2026-12-12).
+        QTest::newRow("transfer timeout") << QNetworkReply::OperationCanceledError << true;
+        QTest::newRow("socket timeout") << QNetworkReply::TimeoutError << true;
+        QTest::newRow("connection refused") << QNetworkReply::ConnectionRefusedError << false;
+        QTest::newRow("ssl") << QNetworkReply::SslHandshakeFailedError << false;
+    }
+    void offlineErrors()
+    {
+        QFETCH(QNetworkReply::NetworkError, error);
+        QFETCH(bool, offline);
+        QCOMPARE(isOfflineError(error), offline);
     }
 };
 
