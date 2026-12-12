@@ -2559,7 +2559,9 @@ TestCase {
         sheet.confirming = true
         waitForRendering(sheet)
         const buttons = H.findAll(sheet, it => it.isBigButton === true && it.visible && it.text !== "")
-        verify(buttons.length >= 4, "the case: outcome and confirm buttons")
+        const names = buttons.map(b => b.objectName)
+        verify(names.includes("catchDeleteYes") && names.includes("catchDeleteNo"), "the case: the confirm row is shown")
+        verify(names.includes("catchOutcome-released"), "the case: the outcome buttons are shown")
         for (const b of buttons)
             verify(!b.contentItem.truncated, b.objectName + " \"" + b.text + "\" elided at width " + b.width
                    + " (needs " + b.implicitWidth + ")")
