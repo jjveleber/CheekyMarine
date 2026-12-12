@@ -130,6 +130,17 @@ private slots:
         QCOMPARE(s->message(), QStringLiteral("Account sign-in is not set up in this build."));
         QVERIFY(http.sent.isEmpty());
     }
+    void notSetUpWithoutClientSecret()
+    {
+        // The secret comes from the build (CM_TV_SECRET_*), not from git; a build without it cannot sign in.
+        FakeHttpClient http;
+        m_target.tvClientSecret.clear();
+        auto s = make(http);
+        s->signIn();
+        QCOMPARE(s->state(), QStringLiteral("signedOut"));
+        QCOMPARE(s->message(), QStringLiteral("Account sign-in is not set up in this build."));
+        QVERIFY(http.sent.isEmpty());
+    }
     void deviceFlowHappyPath()
     {
         FakeHttpClient http;

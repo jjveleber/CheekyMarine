@@ -1,9 +1,12 @@
 #pragma once
+#include "plotter/AccountSecrets.h"
 #include <QString>
 
 // One wa-creel Firebase project the plotter can sign in to. Project ids, buckets and API keys come from
-// wa-creel static/js/firebase-config.js. appId, tvClientId, tvClientSecret, functionUrl and projectNumber
-// are empty until the owner's console steps are done; with an empty tvClientId sign-in is not offered.
+// wa-creel static/js/firebase-config.js. appId, tvClientId, functionUrl and projectNumber are empty until
+// the owner's console steps are done. tvClientSecret is never in git (the repo is public): it comes from the
+// build, see CM_TV_SECRET_* in plotter/CMakeLists.txt. With an empty tvClientId or tvClientSecret sign-in is
+// not offered.
 // projectNumber is unused for now.
 struct AccountTarget {
     QString projectId, projectNumber, apiKey, bucket, appId, tvClientId, tvClientSecret, functionUrl;
@@ -13,9 +16,9 @@ struct AccountTarget {
 inline const AccountTarget* accountTarget(const QString& project)
 {
     static const AccountTarget prod{QStringLiteral("wa-creel"), {}, QStringLiteral("AIzaSyATNE_4zv2Xo1VEokOUWA2MKgn4GxkHYzY"),
-        QStringLiteral("wa-creel.firebasestorage.app"), {}, {}, {}, {}};
+        QStringLiteral("wa-creel.firebasestorage.app"), {}, {}, QStringLiteral(CM_TV_SECRET_PROD), {}};
     static const AccountTarget staging{QStringLiteral("wa-creel-staging"), {}, QStringLiteral("AIzaSyCIKDXVfIXeELttMKs6CbbQvAO2HqGijq8"),
-        QStringLiteral("wa-creel-staging.firebasestorage.app"), {}, {}, {}, {}};
+        QStringLiteral("wa-creel-staging.firebasestorage.app"), {}, {}, QStringLiteral(CM_TV_SECRET_STAGING), {}};
     if (project == prod.projectId)
         return &prod;
     if (project == staging.projectId)

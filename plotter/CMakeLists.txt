@@ -17,6 +17,20 @@ find_package(QMapLibre REQUIRED COMPONENTS Core)
 
 configure_file(src/core/Version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/plotter/Version.h @ONLY)
 
+# The Google TV sign-in client secrets stay out of git (the repo is public). Local builds: put
+# set(CM_TV_SECRET_STAGING ...) and set(CM_TV_SECRET_PROD ...) in plotter/account-secrets.cmake (git-ignored).
+# CI: environment variables of the same names. A build without one cannot sign in to that project.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
+endif()
+foreach(secret CM_TV_SECRET_STAGING CM_TV_SECRET_PROD)
+    if(NOT DEFINED ${secret} AND DEFINED ENV{${secret}})
+        set(${secret} "$ENV{${secret}}")
+    endif()
+endforeach()
+configure_file(src/core/AccountSecrets.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/plotter/AccountSecrets.h @ONLY)
+
 # All application logic lives here so tests can link it.
 add_library(plottercore STATIC
     src/core/Placeholder.cpp

@@ -74,6 +74,10 @@ jobs:
           CMAKE_PREFIX_PATH="$HOME/Qt/$QT_VERSION/gcc_64" scripts/build-maplibre-qt.sh "$HOME/.local/maplibre-qt"
 
       - name: Configure
+        # Google TV sign-in client secrets, kept out of git; an unset one leaves that project's sign-in off.
+        env:
+          CM_TV_SECRET_STAGING: ${{ secrets.CM_TV_SECRET_STAGING }}
+          CM_TV_SECRET_PROD: ${{ secrets.CM_TV_SECRET_PROD }}
         run: |
           cmake -S . -B build-plotter -G Ninja -DCM_BUILD_PLOTTER=ON -DN2K_BUILD_TESTS=OFF \
             -DCM_PLOTTER_TESTS=OFF -DCMAKE_BUILD_TYPE=Release \

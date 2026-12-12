@@ -145,7 +145,7 @@ void AccountSession::signIn()
 {
     if (m_state != QStringLiteral("signedOut"))
         return;
-    if (!m_target || m_target->tvClientId.isEmpty()) {
+    if (!m_target || m_target->tvClientId.isEmpty() || m_target->tvClientSecret.isEmpty()) {
         m_message = QStringLiteral("Account sign-in is not set up in this build.");
         emit changed();
         return;
