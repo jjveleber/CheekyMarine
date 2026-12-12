@@ -1661,7 +1661,7 @@ TestCase {
         tapMap(main)
         verify(sheet.visible)
         compare(sheet.areaId, "a1")
-        compare(plain.count, 0, "an area hit is not a plain tap")
+        compare(plain.count, 1, "an area hit also brings back the tab bar (#182)")
         compare(callStub.areaAts.length, 1)
         compare(chartStub.callSelected, ["a1"])
         compare(item(main, "areaTitle").text, "Area a1")
@@ -1671,6 +1671,24 @@ TestCase {
         compare(item(main, "areaDistance").text, "Distance: 0.4 nm")
         compare(H.findAll(item(main, "areaStrip"), it => it.modelData !== undefined).length, 5, "one cell per step")
         verify(item(main, "areaStripTick").visible)
+    }
+
+    // #182: a tap on an area opens its sheet and brings back the tab bar, which then hides again
+    // on its normal timer.
+    function test_tapAreaShowsTabBar() {
+        const main = fishMain(1024, 600)
+        const bar = item(main, "tabBar")
+        main.hideDelayMs = 200
+        tryVerify(() => barHidden(main), 1000, "the bar slid off")
+        main.hideDelayMs = 2000 // long enough to see it back
+        callStub.areaHit = "a1"
+        tapMap(main)
+        verify(item(main, "areaSheet").visible, "the sheet still opens")
+        verify(bar.shown)
+        tryVerify(() => barShown(main), 1500, "back after the 150 ms slide")
+        main.hideDelayMs = 200
+        tryVerify(() => barHidden(main), 1000, "hidden again after the delay")
+        verify(item(main, "areaSheet").visible, "the bar hiding leaves the sheet open")
     }
 
     function test_tapWaterIsPlainTap() {
