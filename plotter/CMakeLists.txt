@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 # The app's semver, independent of the root project's (n2kd) version.
-set(PLOTTER_VERSION 0.4.0)
+set(PLOTTER_VERSION 0.5.0)
 # The pack manifest schemas this app accepts, inclusive.
 set(PLOTTER_PACK_SCHEMA_MIN 2)
 set(PLOTTER_PACK_SCHEMA_MAX 2)
@@ -25,7 +25,7 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/account-secrets.cmake)
 endif()
 # CM_REQUIRE_TV_SECRETS lists the secrets a build must have (release builds set it), so a release never
-# ships with sign-in silently off. Add CM_TV_SECRET_PROD once the prod values are in AccountTargets.h.
+# ships with sign-in silently off.
 set(CM_REQUIRE_TV_SECRETS "" CACHE STRING "TV client secrets this build must have, e.g. CM_TV_SECRET_STAGING")
 foreach(secret CM_TV_SECRET_STAGING CM_TV_SECRET_PROD)
     if(NOT DEFINED ${secret} AND DEFINED ENV{${secret}})

@@ -118,6 +118,12 @@ private slots:
         QCOMPARE(s->projectId, QStringLiteral("wa-creel-staging"));
         QCOMPARE(s->bucket, QStringLiteral("wa-creel-staging.firebasestorage.app"));
         QVERIFY(!p->apiKey.isEmpty() && !s->apiKey.isEmpty());
+        // a wrong or missing value turns that project's sign-in off with no error: tie each to its project
+        for (const AccountTarget* t : {p, s}) {
+            QVERIFY2(t->appId.startsWith(QStringLiteral("1:") + t->projectNumber + QStringLiteral(":web:")), qPrintable(t->projectId));
+            QVERIFY2(t->tvClientId.startsWith(t->projectNumber + QStringLiteral("-")), qPrintable(t->projectId));
+            QCOMPARE(t->functionUrl, QStringLiteral("https://us-west1-") + t->projectId + QStringLiteral(".cloudfunctions.net/plotter_app_check"));
+        }
         QVERIFY(accountTarget("nope") == nullptr);
     }
     void notSetUpWithoutClientId()
