@@ -246,6 +246,11 @@ Tabler Icons (18 outline icons)
   star, settings, home, clock, history (plotter/icons/tabler/<name>.svg). Unmodified, bundled in the app. No name
   was substituted. Qt Svg (above) renders them.
 
+QR Code generator library v1.8.0 (C++), Project Nayuki
+  License: MIT (full text: the header of third_party/qrcodegen/qrcodegen.hpp)
+  Source: https://github.com/nayuki/QR-Code-generator, tag v1.8.0, cpp/qrcodegen.cpp and cpp/qrcodegen.hpp
+  Unmodified, compiled into the app. Draws the sign-in QR code.
+
 Qt Test is used only to build and run the tests and is not distributed.
 
 Not built, so no entry: FreeType and HarfBuzz (vendored by MapLibre Native but off in the Qt build), the

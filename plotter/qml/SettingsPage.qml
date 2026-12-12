@@ -425,24 +425,38 @@ Item {
                     Label {
                         objectName: "accountGoTo"
                         width: parent.width
-                        text: page.account ? "Go to " + page.account.verificationUrl + " and enter" : ""
+                        text: page.account ? "Scan, or go to " + page.account.verificationUrl + ", and enter" : ""
                         color: Theme.text
                         font.pixelSize: Units.mm(4)
                         wrapMode: Text.WrapAnywhere
                     }
-                    Label {
-                        objectName: "accountCode"
-                        text: page.account ? page.account.userCode : ""
-                        color: Theme.text
-                        font.pixelSize: Units.mm(12) // cap height about 8.5 mm
-                        font.bold: true
-                        font.letterSpacing: Units.mm(1)
-                    }
-                    BigButton {
-                        objectName: "accountCancel"
-                        width: Units.mm(40)
-                        text: "Cancel"
-                        onClicked: page.account.cancelSignIn()
+                    Row {
+                        // the QR code beside the code, so the section stays short
+                        spacing: Units.mm(4)
+                        QrCode {
+                            // the address only: Google does not take the code in the address
+                            objectName: "accountQr"
+                            width: Units.mm(30)
+                            text: page.account ? page.account.verificationUrl : ""
+                        }
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Units.mm(2)
+                            Label {
+                                objectName: "accountCode"
+                                text: page.account ? page.account.userCode : ""
+                                color: Theme.text
+                                font.pixelSize: Units.mm(12) // cap height about 8.5 mm
+                                font.bold: true
+                                font.letterSpacing: Units.mm(1)
+                            }
+                            BigButton {
+                                objectName: "accountCancel"
+                                width: Units.mm(40)
+                                text: "Cancel"
+                                onClicked: page.account.cancelSignIn()
+                            }
+                        }
                     }
                 }
                 Column {

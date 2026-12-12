@@ -1209,8 +1209,14 @@ TestCase {
         accountStub.verificationUrl = "https://www.google.com/device"
         accountStub.userCode = "ABCD-EFGH"
         verify(!shown(page, "accountSignIn"))
-        compare(H.byName(page, "accountGoTo").text, "Go to https://www.google.com/device and enter")
+        compare(H.byName(page, "accountGoTo").text, "Scan, or go to https://www.google.com/device, and enter")
         compare(H.byName(page, "accountCode").text, "ABCD-EFGH")
+        // a QR code of the address, so the phone need not type it; at least 25 mm across
+        const qr = H.byName(page, "accountQr")
+        verify(shown(page, "accountQr"))
+        compare(qr.text, "https://www.google.com/device")
+        verify(qr.modules >= 21)
+        verify(qr.width >= Units.mm(25) - 1 && qr.height === qr.width)
         // 8 mm cap height: the font is at least 8 mm / 0.7 tall
         verify(H.byName(page, "accountCode").font.pixelSize >= Units.mm(8) / 0.7 - 1)
         tap(H.byName(page, "accountCancel"))

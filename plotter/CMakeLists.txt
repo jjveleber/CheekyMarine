@@ -80,11 +80,14 @@ add_library(plottercore STATIC
     src/core/SyncStore.cpp
     src/core/PhotoFiles.cpp
     src/core/AccountSession.cpp
+    src/core/QrMatrix.cpp
+    ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
     src/core/SyncEngine.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
     ${CMAKE_CURRENT_BINARY_DIR}/generated
     ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_include_directories(plottercore PRIVATE ${CMAKE_SOURCE_DIR}/third_party/qrcodegen)
 target_link_libraries(plottercore PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
 target_compile_definitions(plottercore PRIVATE
     PLOTTER_PACK_SCHEMA_MIN=${PLOTTER_PACK_SCHEMA_MIN}
@@ -144,6 +147,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_synccore tests/tst_synccore.cpp)
     plotter_add_test(tst_syncstore tests/tst_syncstore.cpp)
     plotter_add_test(tst_accountsession tests/tst_accountsession.cpp)
+    plotter_add_test(tst_qrmatrix tests/tst_qrmatrix.cpp)
     plotter_add_test(tst_syncengine tests/tst_syncengine.cpp)
     plotter_add_test(tst_photofiles tests/tst_photofiles.cpp)
     # Runs only under plotter/tools/sync-emulator-test.sh (CM_FIREBASE_EMULATOR=1); ctest reports it skipped.
@@ -169,8 +173,8 @@ qt_add_qml_module(plotterqml
         qml/NoDataBanner.qml qml/RecoveryScreen.qml qml/SettingsPage.qml qml/StepperRow.qml qml/TrackColorSheet.qml qml/LockOverlay.qml qml/TracksPage.qml qml/LegendSheet.qml qml/AisSheet.qml
         qml/HomePage.qml qml/ViewTile.qml qml/ViewThumb.qml qml/TileMenu.qml
         qml/ViewEditor.qml qml/SlotSheet.qml qml/CellSheet.qml qml/Keyboard.qml
-        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml qml/CatchSheet.qml
-    SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h
+        qml/SetupSheet.qml qml/LayoutGallery.qml qml/LayoutThumb.qml qml/DayBar.qml qml/CallChip.qml qml/AreaSheet.qml qml/CatchSheet.qml qml/QrCode.qml
+    SOURCES src/qml/PanelMath.h src/qml/IconsQml.h src/qml/LayoutsQml.h src/qml/QrQml.h
     RESOURCES fonts/NotoSans-Regular.ttf fonts/NotoSans-Bold.ttf assets/CheekyMarine-logo.jpg
         icons/tabler/anchor.svg icons/tabler/fish.svg icons/tabler/hash.svg icons/tabler/sailboat.svg
         icons/tabler/ship.svg icons/tabler/lifebuoy.svg icons/tabler/map.svg icons/tabler/compass.svg
@@ -178,7 +182,7 @@ qt_add_qml_module(plotterqml
         icons/tabler/flag.svg icons/tabler/star.svg icons/tabler/settings.svg icons/tabler/home.svg
         icons/tabler/clock.svg icons/tabler/history.svg)
 target_link_libraries(plotterqml PRIVATE plottercore Qt6::Quick Qt6::QuickControls2)
-# The generated type registration includes PanelMath.h, IconsQml.h and LayoutsQml.h by their bare names.
+# The generated type registration includes PanelMath.h, IconsQml.h, LayoutsQml.h and QrQml.h by their bare names.
 target_include_directories(plotterqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
 
 qt_add_executable(cheekyplotter src/app/main.cpp src/app/MapLibreChartMap.cpp src/app/Icons.cpp
