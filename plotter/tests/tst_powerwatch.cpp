@@ -49,6 +49,20 @@ private slots:
         supply(d.path(), "ucsi-source-psy-USBC000:002", "USB", 1);
         QVERIFY(!PowerWatch::readOnPower(d.path()));
     }
+    void symlinkedSuppliesLikeSysfs()
+    {
+        // Real sysfs entries are symlinks to device directories (CapnButts layout).
+        QTemporaryDir d;
+        const QString dev = d.path() + "/devices";
+        const QString root = d.path() + "/power_supply";
+        QVERIFY(QDir().mkpath(root));
+        supply(dev, "AC", "Mains", 0);
+        supply(dev, "BAT0", "Battery");
+        supply(dev, "ucsi-source-psy-USBC000:002", "USB", 1);
+        for (const QString& n : {QStringLiteral("AC"), QStringLiteral("BAT0"), QStringLiteral("ucsi-source-psy-USBC000:002")})
+            QVERIFY(QFile::link(dev + "/" + n, root + "/" + n));
+        QVERIFY(!PowerWatch::readOnPower(root));
+    }
     void noBatteryIsOnPower()
     {
         QTemporaryDir empty;
