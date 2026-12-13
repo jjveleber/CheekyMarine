@@ -1,6 +1,6 @@
 # Plotter sync timing: network up, catch Done, catch window, on power
 
-Status: draft, 2026-12-12. Issues #173 (sync on network up) and #179 (sync more often on power), designed together because both change when an account sync pass runs. Builds on the account sync design (`2026-12-06-plotter-account-sync-design.md`, section 6.2 "When a pass runs").
+Status: draft for owner approval, 2026-12-12. Issues #173 (sync on network up) and #179 (sync more often on power), designed together because both change when an account sync pass runs. Builds on the account sync design (`2026-12-06-plotter-account-sync-design.md`, section 6.2 "When a pass runs").
 
 ## 1. Intent
 
@@ -62,7 +62,7 @@ One pass at a time and a trigger during a pass queues one more, as today (`SyncE
 - New: a **sheet hold**. While it is on, `edited()` schedules nothing. When it turns off, one pass is scheduled with delay 0.
 - The hold is on while a catch sheet is open and shown: `ChartPage.sheetCatch` is not "" and the chart page is the visible page. Every way the sheet goes away turns it off: Done, delete, the catch vanishing, a chart tap that closes it, `openArea`, catches turned off (`onCatchesOnChanged`), and leaving the chart page (Home, Settings, a view with no chart). My call: drive it from that state, not from `CatchSheet.closed()`, which fires only for Done and a vanished catch. A pin tap that switches the sheet to another catch keeps the hold on; the pass at close sends both.
 - The Fish tap: `ChartPage.logCatch()` calls `catchLog.logCatch()` (which emits `edited()`) before `openCatch(id)`. The hold must be on before `logCatch()` runs, and turned off again (with its delay 0 pass skipped, since nothing changed) when `logCatch()` returns "" and no sheet opens.
-- Timers while the hold is on: see 6.7 (owner decision pending).
+- Passes while the hold is on: see 6.7.
 - Sign out clears the hold. The hold is never saved: an app restart starts without it.
 
 ### 6.3 Catch window
@@ -101,9 +101,13 @@ One pass at a time and a trigger during a pass queues one more, as today (`SyncE
 - Before the numbers are final, measure reads and writes for one idle pass against the Firestore emulator (the existing emulator test) and record them in this section. If an idle pass is above 10 reads, stop and bring it to the owner.
 - The App Check function runs about once an hour regardless (token life 1 h): unchanged.
 
-### 6.7 Timers while the sheet is open (owner decision pending)
+### 6.7 Passes while the sheet is open (owner, 2026-12-12)
 
-The 30 s window and the 1 minute period could run a pass while the owner is still picking species and outcome, which pushes a half-filled catch. To be settled with the owner before approval.
+Owner picked: pause syncing while the sheet is open, for up to 2 minutes.
+- While the sheet hold is on, no pass starts from a timer or trigger: the window, the regular period, the 2 s edit delay, network up and the backoff retry all wait. What came due while paused runs as one pass when the hold turns off (the delay 0 pass of 6.2 covers it). The network-up call fetch (`CallFetcher::updateNow()`) is not paused: it does not touch catches.
+- 2 minutes after the hold turned on, the pause ends even if the sheet is still open (the owner fighting a fish): one pass runs at once and the normal timers go on. My call: the 2 minutes count from when the hold turned on and do not restart on a pin tap that switches catches.
+- **Sync now** is never paused: the owner asked for it.
+- A pass already running when the hold turns on finishes as usual.
 
 ### 6.8 Offline and failed passes
 
@@ -127,6 +131,7 @@ Fakes for the clock, reachability and power, following the existing `tst_sync*` 
 - Network: Offline to Online triggers a pass and a call fetch; Online to Offline and a repeated Online do not; signed out does not sync; no backend keeps the timers.
 - Done: edits while the hold is on schedule nothing; every close path (Done, chart tap, openArea, catches off, page change) schedules delay 0; the Fish tap create is held; a failed `logCatch()` leaves no hold; edits with no sheet open keep the 2 s delay; sign out clears the hold.
 - Offline and failed: the window and period pause after Offline; backoff wins after a failure.
+- Sheet pause: no pass from timers or network up while the hold is on; one pass at close; one pass at 2 minutes with the sheet still open, then normal timers; Sync now runs during the pause; the call fetch is not paused.
 - Tracks: fast passes skip steps 6 and 7; the 15 minute pass runs them.
 - Photos: a 404 photo is tried again until 5 hours after its first 404, not 20 passes.
 - Window: Fish tap starts it; a pulled new catch starts it; a pulled edit does not; passes are 30 s apart after each pass ends; it ends after 10 min; restart extends it; app restart ends it.
