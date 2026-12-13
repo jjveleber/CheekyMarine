@@ -967,8 +967,8 @@ private slots:
         e->syncNow();
         QCOMPARE(http.sent.size(), 6);
     }
-    // A 404 counts one try per pass (the phone may not have uploaded yet) and is no failure: the next pass asks again.
-    void notFoundRetries20()
+    // A 404 starts a 5 hour clock for that version (spec 6.9) and is no failure: every pass until then asks again.
+    void notFoundRetriesFiveHours()
     {
         Rig r;
         FakeHttpClient acc, http;
@@ -976,26 +976,54 @@ private slots:
         signIn(*s, acc);
         seedPhoto(r, "c1", "v1");
         auto e = makeEngine(r, *s, http);
-        for (int pass = 1; pass <= 21; ++pass) {
-            quietPass(http, pass == 1);
-            if (pass <= 20)
-                http.expect("GET", kPhoto, reply(404));
+        const qint64 start = m_now;
+        auto pass = [&](qint64 at, bool first, int status) -> int {
+            m_now = at;
+            if (!first) { // the one-hour tokens have lapsed: a refresh, valid for a day
+                acc.expect("POST", "https://oauth2.googleapis.com/token", reply(200, {{"id_token", "g-id-2"}, {"expires_in", 3600}}));
+                acc.expect("POST", "https://fn.test/plotter_app_check", reply(200, {{"token", "appcheck-2"}, {"expiresAt", double(m_now + 86'400'000)}}));
+                acc.expect("POST", "https://securetoken.googleapis.com/v1/token?key=KEY",
+                    reply(200, {{"id_token", "fb-id-2"}, {"refresh_token", "fb-refresh-2"}, {"user_id", "uid-1"}, {"expires_in", "86400"}}));
+            }
+            quietPass(http, first);
+            if (status)
+                http.expect("GET", kPhoto, reply(status));
             const qsizetype before = http.sent.size();
             e->syncNow();
             int photoGets = 0;
             for (const HttpRequest& q : http.sent.mid(before))
                 photoGets += q.url.toString().startsWith(kPhoto);
-            QCOMPARE(photoGets, pass <= 20 ? 1 : 0);
-            QVERIFY(!e->running());
-            QCOMPARE(e->status().left(10), QStringLiteral("Last sync:"));
-        }
-        QCOMPARE(r.sync->value("photoTries:c1:v1"), QStringLiteral("20"));
+            if (e->running())
+                return -1;
+            return photoGets;
+        };
+        QCOMPARE(pass(start, true, 404), 1);
+        QCOMPARE(r.sync->value("photoMiss:c1:v1"), QString::number(start));
+        QCOMPARE(pass(start + 3600 * 1000, false, 404), 1);
+        QCOMPARE(pass(start + (4 * 3600 + 59 * 60) * 1000, false, 404), 1);
+        QCOMPARE(pass(start + 5 * 3600 * 1000, false, 0), 0);
+        QCOMPARE(r.sync->value("photoMiss:c1:v1"), QString::number(start));
         // A new version starts again.
         seedPhoto(r, "c1", "v2");
         quietPass(http, false);
         http.expect("GET", kPhoto, bodyReply(200, kJpeg));
         e->syncNow();
         QVERIFY(PhotoFiles(r.tmp.path() + "/photos").has("c1", "v2"));
+    }
+    // A photoTries:* row left by a 0.5.x build neither skips the photo nor is read again.
+    void oldTriesKeyIgnored()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        seedPhoto(r, "c1", "v1");
+        r.sync->setValue("photoTries:c1:v1", "20");
+        quietPass(http, true);
+        http.expect("GET", kPhoto, bodyReply(200, kJpeg));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(PhotoFiles(r.tmp.path() + "/photos").has("c1", "v1"));
     }
     void serverErrorIsNotATry()
     {
@@ -1008,7 +1036,7 @@ private slots:
         seedPhoto(r, "c1", "v1");
         auto e = makeEngine(r, *s, http);
         e->syncNow();
-        QCOMPARE(r.sync->value("photoTries:c1:v1"), QString());
+        QCOMPARE(r.sync->value("photoMiss:c1:v1"), QString());
         QVERIFY(e->status().contains("500"));
     }
     void deletedCatchRemovesFiles()
@@ -1064,7 +1092,7 @@ private slots:
         e->syncNow();
         QVERIFY(!PhotoFiles(r.tmp.path() + "/photos").has("c1", "v1"));
         QCOMPARE(changed.count(), 0);
-        QCOMPARE(r.sync->value("photoTries:c1:v1"), QStringLiteral("1")); // counted, so it cannot repeat forever
+        QCOMPARE(r.sync->value("photoMiss:c1:v1"), QString::number(m_now)); // starts the clock, so it cannot repeat forever
     }
     void photoRemovedApplied()
     {
@@ -1916,6 +1944,7 @@ private slots:
         r.sync->markCatchSynced("boatp", 100);
         r.sync->setValue("uid", "uid-old");
         r.sync->setValue("photoTries:phone9:v1", "5");
+        r.sync->setValue("photoMiss:phone9:v1", "5");
         PhotoFiles p(r.tmp.path() + "/photos");
         QVERIFY(p.write("boatp", "v9", kJpeg));
         userExists(http);
@@ -1930,6 +1959,7 @@ private slots:
         QCOMPARE(after.photoRemoved, QString());
         QVERIFY(!p.has("boatp", "v9"));
         QCOMPARE(r.sync->value("photoTries:phone9:v1"), QString());
+        QCOMPARE(r.sync->value("photoMiss:phone9:v1"), QString());
         const auto cs = commits(http);
         QCOMPARE(cs.size(), 1);
         const QJsonObject f = cs[0]["writes"].toArray()[0].toObject()["update"].toObject()["fields"].toObject();

@@ -600,10 +600,11 @@ void SyncEngine::pullTrackPage(Done done, std::shared_ptr<TrackPull> st)
 }
 
 // Step 5 (spec 6.4). Every live catch with a photo version and no file is fetched, one at a time. A 404 (the phone
-// may not have uploaded yet) is no failure: it counts one try for that version in sync_state, photoTries:<id>:<version>,
-// and the version is left alone after kPhotoTries. A 200 that is not a JPEG counts a try too, so it cannot repeat forever.
-// Any other status is a failure that does not count (the server may be having a bad moment); offline ends the pass.
-constexpr int kPhotoTries = 20;
+// may not have uploaded yet) is no failure: the first one for a version stores its time in sync_state,
+// photoMiss:<id>:<version>, and the version is left alone once kPhotoGiveUpMs have passed since then (spec 6.9). A 200
+// that is not a JPEG starts the clock too, so it cannot repeat forever. Old photoTries:* rows from earlier builds are
+// not read. Any other status is a failure that does not count (the server may be having a bad moment); offline ends the pass.
+constexpr qint64 kPhotoGiveUpMs = 5LL * 3600 * 1000;
 
 void SyncEngine::fetchPhotos(Done done)
 {
@@ -623,22 +624,29 @@ void SyncEngine::fetchPhotos(Done done)
 
 void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, std::shared_ptr<bool> changed, Done done)
 {
-    while (i < list->size() && m_sync.value(QStringLiteral("photoTries:%1:%2").arg(list->at(i).id, list->at(i).photoVersion)).toInt() >= kPhotoTries)
+    auto gaveUp = [this](const Catch& c) {
+        const QString first = m_sync.value(QStringLiteral("photoMiss:%1:%2").arg(c.id, c.photoVersion));
+        return !first.isEmpty() && m_now() - first.toLongLong() >= kPhotoGiveUpMs;
+    };
+    while (i < list->size() && gaveUp(list->at(i)))
         ++i;
     if (i >= list->size())
         return done(firstFailure);
     const Catch c = list->at(i);
-    const QString triesKey = QStringLiteral("photoTries:%1:%2").arg(c.id, c.photoVersion);
+    const QString missKey = QStringLiteral("photoMiss:%1:%2").arg(c.id, c.photoVersion);
     // The object path is one URL segment: its slashes stay %2F (QUrl::fromEncoded keeps the text as given).
     const QByteArray object = QUrl::toPercentEncoding(
         QStringLiteral("users/%1/catches/%2/%3.jpg").arg(m_account.uid(), c.id, c.photoVersion));
     const QUrl url = QUrl::fromEncoded("https://firebasestorage.googleapis.com/v0/b/" + m_account.target()->bucket.toUtf8()
                                        + "/o/" + object + "?alt=media");
-    auto countTry = [=, this] { m_sync.setValue(triesKey, QString::number(m_sync.value(triesKey).toInt() + 1)); };
+    auto countMiss = [=, this] {
+        if (m_sync.value(missKey).isEmpty())
+            m_sync.setValue(missKey, QString::number(m_now()));
+    };
     call("GET", url, {}, [=, this](const Answer& a) {
         auto next = [=, this](StepResult failure) { fetchPhotoFrom(list, i + 1, failure, changed, done); };
         if (a.kind == Answer::Replied && a.reply.status == 404) {
-            countTry();
+            countMiss();
             return next(firstFailure);
         }
         const StepResult r = fromAnswer(a);
@@ -647,7 +655,7 @@ void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepR
         if (r.kind != StepResult::Ok)
             return next(firstFailure.kind == StepResult::Ok ? r : firstFailure);
         if (!a.reply.body.startsWith("\xFF\xD8")) {
-            countTry();
+            countMiss();
             return next(firstFailure);
         }
         if (m_photos.write(c.id, c.photoVersion, a.reply.body)) {
