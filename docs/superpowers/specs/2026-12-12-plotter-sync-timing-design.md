@@ -1,6 +1,6 @@
 # Plotter sync timing: network up, catch Done, catch window, on power
 
-Status: draft for owner approval, 2026-12-12. Issues #173 (sync on network up) and #179 (sync more often on power), designed together because both change when an account sync pass runs. Builds on the account sync design (`2026-12-06-plotter-account-sync-design.md`, section 6.2 "When a pass runs").
+Status: APPROVED by owner 2026-12-12. Issues #173 (sync on network up) and #179 (sync more often on power), designed together because both change when an account sync pass runs. Builds on the account sync design (`2026-12-06-plotter-account-sync-design.md`, section 6.2 "When a pass runs").
 
 ## 1. Intent
 
