@@ -146,6 +146,7 @@ Fakes for the clock, reachability and power, following the existing `tst_sync*` 
 - Join the phone hotspot: a sync starts within a few seconds (Last sync time) and the call updates.
 - Fish tap, Done, add a photo on the phone: photo on the Dell within about 30 s.
 - Unplug: period back to 15 min (check by Last sync times or the log); plug in: 1 min.
+- Log check: the log shows `NetworkWatch: backend "networkmanager" online ...` (the dev Qt loads glib; confirm the release bundle does too).
 
 ## 9. Left to the builder
 

@@ -291,3 +291,4 @@ Not code tasks; record results on the release tracking issue.
 - Join the phone hotspot: Last sync updates within a few seconds; the call updates.
 - Fish tap, Done, photo on the phone: photo on the Dell within about 30 s.
 - Unplug: Last sync times 15 min apart; plug in: 1 min apart.
+- Log check: the log shows `NetworkWatch: backend "networkmanager" online ...` (the dev Qt loads glib; confirm the release bundle does too).
