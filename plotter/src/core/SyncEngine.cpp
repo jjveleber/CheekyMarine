@@ -85,7 +85,15 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_lastPassEnd = -1;
         updatePeriod();
     });
-    connect(&m_log, &CatchLog::created, this, [this] { startWindow(); });
+    connect(&m_log, &CatchLog::created, this, [this] {
+        startWindow();
+        // A Fish tap with the sheet already open leaves setSheetOpen(true) a no-op, so no
+        // sheetOpenChanged: a create (not a pin tap) puts the hold and its cap back (spec 6.2, 6.7).
+        if (m_log.sheetOpen()) {
+            m_capReached = false;
+            m_holdCap.start(kHoldCapMs);
+        }
+    });
     connect(&m_log, &CatchLog::edited, this, [this] {
         emit statusChanged(); // pending (a NOTIFY of statusChanged) changed with the edit
         schedule(kEditDelayMs);

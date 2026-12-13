@@ -2310,6 +2310,28 @@ private slots:
         QCOMPARE(http.sent.size(), 2); // normal triggers again, the sheet still open
         QVERIFY(http.allUsed());
     }
+    void fishTapWithSheetOpenRestartsCap()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        http.sent.clear();
+        r.log->setSheetOpen(true);
+        e->holdCapReached();
+        QVERIFY(!e->held());
+        http.sent.clear();
+        // A Fish tap with the sheet already open: setSheetOpen(true) is a no-op, created fires.
+        emit r.log->created(QStringLiteral("c2"));
+        emit r.log->edited();
+        e->triggerScheduled();
+        QVERIFY(http.sent.isEmpty()); // held again: the new catch is not pushed bare
+        QVERIFY(e->held());
+        QVERIFY(e->holdCapRemainingMs() > SyncEngine::kHoldCapMs * 95 / 100);
+    }
     void pinSwitchKeepsCap()
     {
         Rig r;
