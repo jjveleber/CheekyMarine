@@ -34,6 +34,7 @@ class SyncEngine : public QObject {
 public:
     static constexpr int kPeriodMs = 15 * 60 * 1000;
     static constexpr int kEditDelayMs = 2000;
+    static constexpr int kFullEveryMs = 15 * 60 * 1000;
     static constexpr int kBackoffFirstS = 60;
     static constexpr int kBackoffMaxS = 900;
     static constexpr qint64 kAccountTrackCap = 500000;
@@ -60,6 +61,8 @@ public:
     int pendingDelayMs() const { return m_nextDelayMs; }
     // The 15 minute timer's interval while it runs, -1 when stopped.
     int periodicIntervalMs() const { return m_periodic.isActive() ? m_periodic.interval() : -1; }
+    // Whether the last started pass was full (spec 6.6): a light pass skips the lastSeenAt PATCH and steps 6 and 7.
+    bool lastPassFull() const { return m_passFull; }
     // What the scheduled timer does when it fires.
     void triggerScheduled();
     // Test seam: replaces the body of steps 3 to 7 (index 2 and up). Return what the step ended with.
@@ -92,6 +95,7 @@ private:
     };
 
     static const std::array<StepDef, 7>& steps();
+    void requestPass();
     void startPass();
     void runStep(int index);
     void stepDone(int index, const StepResult& r);
@@ -148,6 +152,9 @@ private:
     int m_backoffS = kBackoffFirstS;
     bool m_running = false;
     bool m_queued = false;
+    bool m_wantFull = false;  // a request asked for a full pass; kept in the queued pass too
+    bool m_passFull = false;  // the pass that last started is full
+    qint64 m_lastFullStart = -1; // m_now() when the last full pass started; not persisted
     bool m_deviceTouched = false;
     qint64 m_trackClearedBefore = 0;
     qint64 m_cap = kAccountTrackCap; // only setCapForTest changes it

@@ -174,6 +174,12 @@ class TstSyncEngine : public QObject {
                                                                      {"trackPointCount", QJsonObject{{"integerValue", QString::number(count)}}}}}}));
         http.expect("PATCH", kUser + "?updateMask.fieldPaths=lastSeenAt", reply(200));
     }
+    // A light pass (spec 6.6): the user GET without the lastSeenAt PATCH, and one empty catch runQuery.
+    void lightPass(FakeHttpClient& http)
+    {
+        http.expect("GET", kUser, reply(200, {{"fields", QJsonObject{}}}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+    }
     void deviceNew(FakeHttpClient& http)
     {
         http.expect("GET", kDevice, reply(404));
@@ -430,9 +436,9 @@ private slots:
         signIn(*s, acc);
         http.expect("GET", kUser, reply(500));
         http.expect("GET", kUser, reply(500));
-        userExists(http);
+        http.expect("GET", kUser, reply(200, {{"fields", QJsonObject{}}})); // a light pass: no PATCH, one runQuery
         deviceNew(http);
-        noCatches(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
         http.expect("GET", kUser, reply(500));
         auto e = makeEngine(r, *s, http);
         e->syncNow();
@@ -460,11 +466,86 @@ private slots:
         emit r.log->edited();
         QCOMPARE(e->pendingDelayMs(), 2000);
         QVERIFY(http.sent.isEmpty());
-        userExists(http);
-        noCatches(http);
+        lightPass(http);
         e->triggerScheduled();
-        QCOMPARE(http.sent.size(), 4); // one pass, not three
+        QCOMPARE(http.sent.size(), 2); // one pass, not three
         QCOMPARE(e->pendingDelayMs(), -1);
+    }
+    void scheduledPassIsLight()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        QVERIFY(e->lastPassFull());
+        QCOMPARE(http.sent.size(), 6); // user GET, PATCH, device GET, PATCH, 2 runQuery
+        http.sent.clear();
+        lightPass(http);
+        emit r.log->edited();
+        e->triggerScheduled();
+        QCOMPARE(seq(http), (QStringList{"GET " + kUser, "POST " + kUser + ":runQuery"}));
+        QVERIFY(!e->lastPassFull());
+        QVERIFY(http.allUsed());
+    }
+    void fullAfter15Minutes()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        http.sent.clear();
+        m_now += SyncEngine::kFullEveryMs - 1;
+        lightPass(http);
+        e->triggerScheduled();
+        QVERIFY(!e->lastPassFull());
+        http.sent.clear();
+        m_now += 1;
+        quietPass(http, false);
+        e->triggerScheduled();
+        QVERIFY(e->lastPassFull());
+        QCOMPARE(seq(http), (QStringList{"GET " + kUser, "PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt",
+                                "POST " + kUser + ":runQuery", "POST " + kUser + ":runQuery"}));
+        QVERIFY(http.allUsed());
+    }
+    void syncNowIsFull()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(e->lastPassFull());
+        quietPass(http, false);
+        e->syncNow();
+        QVERIFY(e->lastPassFull());
+        QVERIFY(http.allUsed());
+    }
+    void queuedKeepsFull()
+    {
+        Rig r;
+        FakeHttpClient acc;
+        DeferHttp http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http.inner, true);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(e->running());
+        e->schedule(0);
+        e->syncNow(); // the full request is absorbed after a light one
+        quietPass(http.inner, false);
+        http.pump();
+        QVERIFY(!e->running());
+        QVERIFY(e->lastPassFull());
+        QVERIFY(http.inner.allUsed());
     }
     void queuedDuringPass()
     {

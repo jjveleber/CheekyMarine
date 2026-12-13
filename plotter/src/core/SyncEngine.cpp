@@ -72,6 +72,8 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_next.stop();
         m_nextDelayMs = -1;
         m_queued = false;
+        m_wantFull = false;
+        m_lastFullStart = -1;
     });
     connect(&m_log, &CatchLog::edited, this, [this] {
         emit statusChanged(); // pending (a NOTIFY of statusChanged) changed with the edit
@@ -128,6 +130,12 @@ QVariantMap SyncEngine::phoneSummary() const
 
 void SyncEngine::syncNow()
 {
+    m_wantFull = true;
+    requestPass();
+}
+
+void SyncEngine::requestPass()
+{
     if (m_running) {
         m_queued = true;
         return;
@@ -151,7 +159,7 @@ void SyncEngine::triggerScheduled()
 {
     m_next.stop();
     m_nextDelayMs = -1;
-    syncNow();
+    requestPass();
 }
 
 void SyncEngine::setStatus(const QString& s)
@@ -170,6 +178,11 @@ void SyncEngine::startPass()
     m_nextDelayMs = -1;
     m_running = true;
     m_queued = false;
+    const qint64 now = m_now();
+    m_passFull = m_wantFull || m_lastFullStart < 0 || now - m_lastFullStart >= kFullEveryMs;
+    m_wantFull = false;
+    if (m_passFull)
+        m_lastFullStart = now;
     m_failedOffline = m_failedOther = m_ended = false;
     m_error.clear();
     emit statusChanged();
@@ -194,6 +207,8 @@ void SyncEngine::runStep(int index)
 {
     if (index >= int(steps().size()))
         return finishPass();
+    if (!m_passFull && index >= 5)
+        return finishPass(); // a light pass skips the track steps
     if (m_stepHook && index >= 2) {
         const TestOutcome o = m_stepHook(index);
         StepResult r;
@@ -243,7 +258,7 @@ void SyncEngine::finishPass()
         setStatus(QStringLiteral("Last sync: ") + QLocale::c().toString(t, QStringLiteral("h:mm AP")));
     }
     if (m_queued && !m_ended)
-        syncNow();
+        requestPass();
 }
 
 void SyncEngine::failBackoff()
@@ -340,6 +355,8 @@ void SyncEngine::touchUser(Done done)
         const QJsonObject userFields = QJsonDocument::fromJson(a.reply.body).object()["fields"].toObject();
         m_trackClearedBefore = msOf(userFields["trackClearedBefore"]);
         m_trackPointCount = msOf(userFields["trackPointCount"]);
+        if (!m_passFull)
+            return done({});
         QUrl url(docs() + "/" + userPath());
         QUrlQuery q;
         q.addQueryItem("updateMask.fieldPaths", "lastSeenAt");
