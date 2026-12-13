@@ -1,6 +1,7 @@
 #include "PowerWatch.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QtDebug>
 
 namespace {
@@ -25,10 +26,10 @@ bool PowerWatch::readOnPower(const QString& root)
 {
     static bool logged = false;
     const QDir dir(root);
-    if (!dir.exists()) {
+    if (!dir.exists() || !QFileInfo(root).isReadable()) {
         if (!logged) {
             logged = true;
-            qInfo() << "PowerWatch: power supply root missing, treating as battery:" << root;
+            qInfo() << "PowerWatch: power supply root missing or unreadable, treating as battery:" << root;
         }
         return false;
     }

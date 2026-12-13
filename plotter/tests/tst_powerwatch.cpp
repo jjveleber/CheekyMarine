@@ -1,6 +1,7 @@
 #include "core/PowerWatch.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -60,6 +61,18 @@ private slots:
     {
         QTemporaryDir d;
         QVERIFY(!PowerWatch::readOnPower(d.path() + "/does-not-exist"));
+    }
+    void unreadableRootIsBattery()
+    {
+        QTemporaryDir d;
+        QVERIFY(QFile::setPermissions(d.path(), QFileDevice::Permissions()));
+        if (QFileInfo(d.path()).isReadable()) {
+            QFile::setPermissions(d.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            QSKIP("running as a user that can read a 0000 dir");
+        }
+        const bool on = PowerWatch::readOnPower(d.path());
+        QFile::setPermissions(d.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QVERIFY(!on);
     }
     void pollEmitsOnChange()
     {
