@@ -268,6 +268,17 @@ private slots:
         QVERIFY(r.sync->clearRemote());
         QVERIFY(r.sync->remotePoints().isEmpty());
     }
+    void accountSwitchDropsPhotoKeys()
+    {
+        Rig r;
+        r.sync->setValue("photoMiss:c1:v1", "123");
+        r.sync->setValue("photoTries:c1:v1", "5");
+        r.sync->setValue("uid", "keep");
+        QVERIFY(r.sync->clearPhotoOfOwn(kBoat));
+        QCOMPARE(r.sync->value("photoMiss:c1:v1"), QString());
+        QCOMPARE(r.sync->value("photoTries:c1:v1"), QString());
+        QCOMPARE(r.sync->value("uid"), QStringLiteral("keep"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSyncStore)

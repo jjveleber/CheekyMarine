@@ -99,6 +99,39 @@ const QRegularExpression kUuid(QStringLiteral("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f
 class TstCatches : public QObject {
     Q_OBJECT
 private slots:
+    void logCatchHoldsBeforeEdited()
+    {
+        Rig r;
+        const CallArea c = r.area(kEast);
+        r.at(c.centroid.lat, c.centroid.lon);
+        QList<bool> held;
+        connect(r.log.get(), &CatchLog::edited, this, [&] { held.append(r.log->sheetOpen()); });
+        QSignalSpy created(r.log.get(), &CatchLog::created);
+        const QString id = r.log->logCatch();
+        QCOMPARE(held, QList<bool>{true});
+        QCOMPARE(created.count(), 1);
+        QCOMPARE(created.at(0).at(0).toString(), id);
+    }
+    void failedLogCatchNoHold()
+    {
+        Rig r;
+        QSignalSpy hold(r.log.get(), &CatchLog::sheetOpenChanged);
+        QSignalSpy created(r.log.get(), &CatchLog::created);
+        QCOMPARE(r.log->logCatch(), QString());
+        QVERIFY(!r.log->sheetOpen());
+        QCOMPARE(hold.count(), 0);
+        QCOMPARE(created.count(), 0);
+    }
+    void setSheetOpenEmitsOnChange()
+    {
+        Rig r;
+        QSignalSpy hold(r.log.get(), &CatchLog::sheetOpenChanged);
+        r.log->setSheetOpen(false);
+        r.log->setSheetOpen(true);
+        r.log->setSheetOpen(true);
+        r.log->setSheetOpen(false);
+        QCOMPARE(hold.count(), 2);
+    }
     void logNeedsPosition()
     {
         Rig r;

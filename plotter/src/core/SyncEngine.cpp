@@ -55,7 +55,10 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     m_next.setSingleShot(true);
     connect(&m_next, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     m_periodic.setInterval(kPeriodMs);
-    connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::syncNow);
+    m_holdCap.setSingleShot(true);
+    connect(&m_holdCap, &QTimer::timeout, this, &SyncEngine::holdCapReached);
+    connect(&m_log, &CatchLog::sheetOpenChanged, this, &SyncEngine::sheetOpenChanged);
+    connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     connect(&m_account, &AccountSession::signedIn, this, [this](const QString& uid) {
         switchAccountIfNeeded(uid); // before the first pass of this account
         m_periodic.start();
@@ -72,6 +75,24 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_next.stop();
         m_nextDelayMs = -1;
         m_queued = false;
+        m_queuedSyncNow = false;
+        m_wantFull = false;
+        m_lastFullStart = -1;
+        m_holdCap.stop(); // the hold is never kept across accounts (spec 6.2)
+        m_capReached = false;
+        m_windowUntil = 0;
+        m_lastOk = true;
+        m_lastPassEnd = -1;
+        updatePeriod();
+    });
+    connect(&m_log, &CatchLog::created, this, [this] {
+        startWindow();
+        // A Fish tap with the sheet already open leaves setSheetOpen(true) a no-op, so no
+        // sheetOpenChanged: a create (not a pin tap) puts the hold and its cap back (spec 6.2, 6.7).
+        if (m_log.sheetOpen()) {
+            m_capReached = false;
+            m_holdCap.start(kHoldCapMs);
+        }
     });
     connect(&m_log, &CatchLog::edited, this, [this] {
         emit statusChanged(); // pending (a NOTIFY of statusChanged) changed with the edit
@@ -81,6 +102,55 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_periodic.start();
         schedule(0);
     }
+}
+
+void SyncEngine::startWindow() { m_windowUntil = m_now() + kWindowMs; }
+
+void SyncEngine::updatePeriod()
+{
+    const int want = m_onPower && m_lastOk ? kPowerPeriodMs : kPeriodMs;
+    if (m_periodic.interval() == want)
+        return; // unchanged on a power change: the timer is left running (spec 6.4 says restart; leaving it is equivalent or better)
+    m_periodic.setInterval(want); // restarts a running timer
+}
+
+void SyncEngine::setOnPower(bool onPower)
+{
+    if (m_onPower == onPower)
+        return;
+    m_onPower = onPower;
+    updatePeriod();
+    if (onPower && m_periodic.isActive() && m_lastOk && m_lastPassEnd >= 0 && m_now() - m_lastPassEnd >= kPowerPeriodMs)
+        schedule(0);
+}
+
+void SyncEngine::networkUp()
+{
+    m_wantFull = true;
+    schedule(0);
+}
+
+bool SyncEngine::held() const { return m_log.sheetOpen() && !m_capReached; }
+
+// Spec 6.7: the cap ends the pause while the sheet is still open: one pass at once, then the normal timers.
+void SyncEngine::holdCapReached()
+{
+    if (!m_log.sheetOpen())
+        return;
+    m_capReached = true;
+    triggerScheduled();
+}
+
+void SyncEngine::sheetOpenChanged()
+{
+    if (m_log.sheetOpen()) {
+        if (!m_holdCap.isActive() && !m_capReached)
+            m_holdCap.start(kHoldCapMs); // counts from when the hold turned on, not restarted by a pin switch
+        return;
+    }
+    m_holdCap.stop();
+    m_capReached = false;
+    schedule(0); // spec 6.2: what came due while held runs now
 }
 
 int SyncEngine::pendingForSignOut() { return m_sync.pendingCount(); }
@@ -128,6 +198,14 @@ QVariantMap SyncEngine::phoneSummary() const
 
 void SyncEngine::syncNow()
 {
+    m_wantFull = true;
+    if (m_running)
+        m_queuedSyncNow = true;
+    requestPass();
+}
+
+void SyncEngine::requestPass()
+{
     if (m_running) {
         m_queued = true;
         return;
@@ -151,7 +229,9 @@ void SyncEngine::triggerScheduled()
 {
     m_next.stop();
     m_nextDelayMs = -1;
-    syncNow();
+    if (held())
+        return; // spec 6.7: the hold turning off schedules the pass (m_wantFull is kept for it)
+    requestPass();
 }
 
 void SyncEngine::setStatus(const QString& s)
@@ -170,6 +250,12 @@ void SyncEngine::startPass()
     m_nextDelayMs = -1;
     m_running = true;
     m_queued = false;
+    m_queuedSyncNow = false;
+    const qint64 now = m_now();
+    m_passFull = m_wantFull || m_lastFullStart < 0 || now - m_lastFullStart >= kFullEveryMs;
+    m_wantFull = false;
+    if (m_passFull)
+        m_lastFullStart = now;
     m_failedOffline = m_failedOther = m_ended = false;
     m_error.clear();
     emit statusChanged();
@@ -194,6 +280,8 @@ void SyncEngine::runStep(int index)
 {
     if (index >= int(steps().size()))
         return finishPass();
+    if (!m_passFull && index >= 5)
+        return finishPass(); // a light pass skips the track steps
     if (m_stepHook && index >= 2) {
         const TestOutcome o = m_stepHook(index);
         StepResult r;
@@ -230,10 +318,14 @@ void SyncEngine::finishPass()
     m_running = false;
     if (m_account.state() != QStringLiteral("signedIn"))
         return; // signed out during the pass: no status, no retry timer
+    if (!m_ended) {
+        m_lastOk = !m_failedOffline && !m_failedOther;
+        m_lastPassEnd = m_now();
+    }
     if (m_ended) {
         emit statusChanged();
     } else if (m_failedOffline && !m_failedOther) {
-        setStatus(QStringLiteral("Offline")); // no backoff growth: the 15 minute timer or a trigger tries again
+        setStatus(QStringLiteral("Offline")); // no backoff growth, no window step: the 15 minute timer or a trigger tries again
     } else if (m_failedOther || m_failedOffline) {
         setStatus(m_error.isEmpty() ? QStringLiteral("Sync failed, trying again soon") : m_error);
         failBackoff();
@@ -241,9 +333,19 @@ void SyncEngine::finishPass()
         m_backoffS = kBackoffFirstS;
         const QDateTime t = QDateTime::fromMSecsSinceEpoch(m_now()).toLocalTime();
         setStatus(QStringLiteral("Last sync: ") + QLocale::c().toString(t, QStringLiteral("h:mm AP")));
+        if (m_now() < m_windowUntil)
+            schedule(kWindowStepMs); // spec 6.3: 30 s after the pass ended
     }
-    if (m_queued && !m_ended)
-        syncNow();
+    if (!m_ended) {
+        updatePeriod();
+        m_periodic.start(); // the period counts from the end of the pass, so a window never stacks with it
+    }
+    if (m_queued && !m_ended) {
+        if (held() && !m_queuedSyncNow)
+            m_queued = false; // spec 6.7: a queued trigger waits for the hold to turn off, which schedules it
+        else
+            requestPass();
+    }
 }
 
 void SyncEngine::failBackoff()
@@ -340,6 +442,8 @@ void SyncEngine::touchUser(Done done)
         const QJsonObject userFields = QJsonDocument::fromJson(a.reply.body).object()["fields"].toObject();
         m_trackClearedBefore = msOf(userFields["trackClearedBefore"]);
         m_trackPointCount = msOf(userFields["trackPointCount"]);
+        if (!m_passFull)
+            return done({});
         QUrl url(docs() + "/" + userPath());
         QUrlQuery q;
         q.addQueryItem("updateMask.fieldPaths", "lastSeenAt");
@@ -504,10 +608,11 @@ void SyncEngine::pullTrackPage(Done done, std::shared_ptr<TrackPull> st)
 }
 
 // Step 5 (spec 6.4). Every live catch with a photo version and no file is fetched, one at a time. A 404 (the phone
-// may not have uploaded yet) is no failure: it counts one try for that version in sync_state, photoTries:<id>:<version>,
-// and the version is left alone after kPhotoTries. A 200 that is not a JPEG counts a try too, so it cannot repeat forever.
-// Any other status is a failure that does not count (the server may be having a bad moment); offline ends the pass.
-constexpr int kPhotoTries = 20;
+// may not have uploaded yet) is no failure: the first one for a version stores its time in sync_state,
+// photoMiss:<id>:<version>, and the version is left alone once kPhotoGiveUpMs have passed since then (spec 6.9). A 200
+// that is not a JPEG starts the clock too, so it cannot repeat forever. Old photoTries:* rows from earlier builds are
+// not read. Any other status is a failure that does not count (the server may be having a bad moment); offline ends the pass.
+constexpr qint64 kPhotoGiveUpMs = 5LL * 3600 * 1000;
 
 void SyncEngine::fetchPhotos(Done done)
 {
@@ -527,22 +632,29 @@ void SyncEngine::fetchPhotos(Done done)
 
 void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepResult firstFailure, std::shared_ptr<bool> changed, Done done)
 {
-    while (i < list->size() && m_sync.value(QStringLiteral("photoTries:%1:%2").arg(list->at(i).id, list->at(i).photoVersion)).toInt() >= kPhotoTries)
+    auto gaveUp = [this](const Catch& c) {
+        const QString first = m_sync.value(QStringLiteral("photoMiss:%1:%2").arg(c.id, c.photoVersion));
+        return !first.isEmpty() && m_now() - first.toLongLong() >= kPhotoGiveUpMs;
+    };
+    while (i < list->size() && gaveUp(list->at(i)))
         ++i;
     if (i >= list->size())
         return done(firstFailure);
     const Catch c = list->at(i);
-    const QString triesKey = QStringLiteral("photoTries:%1:%2").arg(c.id, c.photoVersion);
+    const QString missKey = QStringLiteral("photoMiss:%1:%2").arg(c.id, c.photoVersion);
     // The object path is one URL segment: its slashes stay %2F (QUrl::fromEncoded keeps the text as given).
     const QByteArray object = QUrl::toPercentEncoding(
         QStringLiteral("users/%1/catches/%2/%3.jpg").arg(m_account.uid(), c.id, c.photoVersion));
     const QUrl url = QUrl::fromEncoded("https://firebasestorage.googleapis.com/v0/b/" + m_account.target()->bucket.toUtf8()
                                        + "/o/" + object + "?alt=media");
-    auto countTry = [=, this] { m_sync.setValue(triesKey, QString::number(m_sync.value(triesKey).toInt() + 1)); };
+    auto countMiss = [=, this] {
+        if (m_sync.value(missKey).isEmpty())
+            m_sync.setValue(missKey, QString::number(m_now()));
+    };
     call("GET", url, {}, [=, this](const Answer& a) {
         auto next = [=, this](StepResult failure) { fetchPhotoFrom(list, i + 1, failure, changed, done); };
         if (a.kind == Answer::Replied && a.reply.status == 404) {
-            countTry();
+            countMiss();
             return next(firstFailure);
         }
         const StepResult r = fromAnswer(a);
@@ -551,7 +663,7 @@ void SyncEngine::fetchPhotoFrom(std::shared_ptr<QList<Catch>> list, int i, StepR
         if (r.kind != StepResult::Ok)
             return next(firstFailure.kind == StepResult::Ok ? r : firstFailure);
         if (!a.reply.body.startsWith("\xFF\xD8")) {
-            countTry();
+            countMiss();
             return next(firstFailure);
         }
         if (m_photos.write(c.id, c.photoVersion, a.reply.body)) {
@@ -616,7 +728,12 @@ bool SyncEngine::mergeRemoteCatch(const Catch& rec)
 {
     std::optional<Catch> local = m_catches.get(rec.id);
     if (!local)
-        return !rec.deleted && m_sync.applyRemoteCatch(rec);
+    {
+        const bool applied = !rec.deleted && m_sync.applyRemoteCatch(rec);
+        if (applied)
+            startWindow(); // spec 6.3: a catch new to this plotter, from any other device
+        return applied;
+    }
     bool changed = false;
     if (!local->deleted && !rec.photoRemoved.isEmpty() && local->photoRemoved != rec.photoRemoved) {
         // The account flagged a photo as removed: applies whichever side is newer. Saving does not touch
