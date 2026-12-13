@@ -151,9 +151,18 @@ QString CatchLog::logCatch()
     if (!m_store.save(c)) return {};
     m_live.append(c);
     std::stable_sort(m_live.begin(), m_live.end(), [](const Catch& a, const Catch& b) { return a.time < b.time; });
+    setSheetOpen(true); // the sheet is about to open (spec 6.2)
     emit catchesChanged();
+    emit created(c.id);
     emit edited();
     return c.id;
+}
+
+void CatchLog::setSheetOpen(bool open)
+{
+    if (m_sheetOpen == open) return;
+    m_sheetOpen = open;
+    emit sheetOpenChanged();
 }
 
 bool CatchLog::edit(const QString& id, const std::function<bool(Catch&)>& change)
