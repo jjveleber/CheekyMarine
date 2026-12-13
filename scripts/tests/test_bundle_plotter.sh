@@ -12,7 +12,9 @@
 #       plotter/assets/cheekyplotter.svg, and in each container, after (d) so (d) still sees only
 #       CM_APT_PACKAGES, librsvg2-bin is added and rsvg-convert renders it to a non-empty 256x256 PNG,
 #       as GNOME's librsvg must,
-#   (f) plugins/tls/libqopensslbackend.so is in the bundle (HTTPS needs a Qt TLS backend).
+#   (f) plugins/tls/libqopensslbackend.so is in the bundle (HTTPS needs a Qt TLS backend),
+#   (g) plugins/networkinformation/libqnetworkmanager.so is in the bundle and libqglib.so is not
+#       (NetworkWatch needs the NetworkManager backend; the glib one is not bundled).
 # Exit 0 when every check passes; otherwise print each failure and exit 1.
 set -euo pipefail
 
@@ -92,6 +94,13 @@ if [ -f "$b/plugins/tls/libqopensslbackend.so" ]; then
     ok "(f) plugins/tls/libqopensslbackend.so"
 else
     bad "(f) plugins/tls/libqopensslbackend.so is not in the bundle"
+fi
+
+# (g) the NetworkManager reachability backend, not the glib one
+if [ -f "$b/plugins/networkinformation/libqnetworkmanager.so" ] && [ ! -e "$b/plugins/networkinformation/libqglib.so" ]; then
+    ok "(g) plugins/networkinformation/libqnetworkmanager.so, no libqglib.so"
+else
+    bad "(g) plugins/networkinformation must have libqnetworkmanager.so and no libqglib.so"
 fi
 
 # (c) RPATH

@@ -99,6 +99,7 @@ add_library(plottercore STATIC
     src/core/QrMatrix.cpp
     ${CMAKE_SOURCE_DIR}/third_party/qrcodegen/qrcodegen.cpp
     src/core/PowerWatch.cpp
+    src/core/NetworkWatch.cpp
     src/core/SyncEngine.cpp)
 set_target_properties(plottercore PROPERTIES AUTOMOC ON)
 target_include_directories(plottercore PUBLIC
@@ -168,6 +169,7 @@ if(CM_PLOTTER_TESTS)
     plotter_add_test(tst_syncengine tests/tst_syncengine.cpp)
     plotter_add_test(tst_photofiles tests/tst_photofiles.cpp)
     plotter_add_test(tst_powerwatch tests/tst_powerwatch.cpp)
+    plotter_add_test(tst_networkwatch tests/tst_networkwatch.cpp)
     # Runs only under plotter/tools/sync-emulator-test.sh (CM_FIREBASE_EMULATOR=1); ctest reports it skipped.
     plotter_add_test(tst_sync_emulator tests/tst_sync_emulator.cpp)
     set_tests_properties(tst_sync_emulator PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : TstSyncEmulator::initTestCase")
