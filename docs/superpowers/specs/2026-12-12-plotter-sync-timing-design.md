@@ -27,7 +27,7 @@ Typical sequence: Fish tap on the Dell, catch sheet, Done; owner opens On Water 
 
 ## 4. Anti-goals
 
-- A catch half filled in on the account because a pass ran between the Fish tap and Done, when the owner did not leave the sheet open. (A pass the owner's timers run while the sheet sits open is fine, see 6.2.)
+- A catch half filled in on the account because a pass ran between the Fish tap and Done, when the owner did not leave the sheet open. (see 6.7: after 2 minutes a pass may send it as it stands)
 - Sync timing that drains the boat battery or loops with no network: offline passes must not get faster.
 - Burning the free quota: the idle cost must be measured, not guessed.
 
@@ -94,11 +94,12 @@ One pass at a time and a trigger during a pass queues one more, as today (`SyncE
 ### 6.6 Cost
 
 - Firestore: wa-creel prod is on Blaze with billing on; the (default) database has the free tier (50,000 reads, 20,000 writes, 20,000 deletes per day). Last 7 days of prod use (Cloud Monitoring): about 137 reads and 95 writes.
-- An idle pass, from the code: user GET (1 read), lastSeenAt PATCH (1 write), catch query and track query (at least 1 read each, Firestore bills one read for an empty query). Device touch once per app run. About 3 reads and 1 write.
-- Worst case all day on power: 1,440 passes, about 4,300 reads and 1,440 writes. A catch window adds at most 20 passes.
-- My call: the user `lastSeenAt` PATCH runs at most once per 15 minutes (the user GET still runs every pass; it reads `trackClearedBefore` for the phone Clear). That cuts idle writes to about 100 a day.
+- Idle pass, measured against the Firestore emulator (`idlePassCost` in `tst_sync_emulator.cpp`, nothing to push or pull), requests by kind:
+  - Full pass (Sync now, sign-in, network up, first of a run, every 15 minutes): 1 document GET (user), 2 runQuery (catches, track chunks), 1 PATCH or commit (user `lastSeenAt`), 0 other. Billed: 3 reads (one per query even when empty) and 1 write.
+  - Light pass (scheduled, inside the 15 minute full cadence): 1 document GET (user), 1 runQuery (catches), 0 PATCH or commit, 0 other. Billed: 2 reads and 0 writes. Under the stop rule of 10 reads.
+- Worst case all day on power: 1,440 passes, of which 96 are full and 1,344 light: about 2,976 reads (96 x 3 + 1,344 x 2) and 96 writes. A catch window adds at most 20 light passes (40 reads).
+- My call: the user `lastSeenAt` PATCH is written on full passes only (every 15 minutes, plus Sync now, sign-in and network up); a light pass still does the user GET (it reads `trackClearedBefore` for the phone Clear). That cuts idle writes to about 100 a day.
 - Tracks: `TrackRecorder` stores a point every 30 s, so while a track records every pass would commit a small chunk plus the `trackPointCount` increment (2 writes), about 2,880 writes a day on power, and 15 times more chunk docs for the phone to read. My call: the track steps (6 push, 7 pull) run on a 15 minute cadence (and on app start, sign-in, Sync now, network up); fast passes (window, on-power period, sheet close) run steps 1 to 5 only. Track upload stays as fast as today.
-- Before the numbers are final, measure reads and writes for one idle pass against the Firestore emulator (the existing emulator test) and record them in this section. If an idle pass is above 10 reads, stop and bring it to the owner.
 - The App Check function runs about once an hour regardless (token life 1 h): unchanged.
 
 ### 6.7 Passes while the sheet is open (owner, 2026-12-12)
