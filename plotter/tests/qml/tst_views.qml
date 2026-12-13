@@ -132,7 +132,10 @@ TestCase {
         function add(id) { records[id] = { species: "", outcome: "" } }
         function logCatch() {
             logs++
-            if (nextId !== "") add(nextId)
+            if (nextId !== "") {
+                add(nextId)
+                setSheetOpen(true) // like C++ CatchLog::logCatch: the hold is on before the sheet opens
+            }
             return nextId
         }
         function info(id) {
@@ -2647,6 +2650,15 @@ TestCase {
         catchStub.nextId = ""
         const main = fishMain(1024, 600)
         mouseClick(fishButton(main))
+        compare(catchStub.sheetOpen, false)
+    }
+
+    // logCatch with the chart page hidden: the sheet is not on screen, so the settle call must
+    // drop the hold the stub (like C++) turned on.
+    function test_sheetHoldSettlesWhenNoSheetShows() {
+        const main = fishMain(1024, 600)
+        main.page = "settings"
+        item(main, "chartPage").logCatch()
         compare(catchStub.sheetOpen, false)
     }
 
