@@ -55,7 +55,7 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     m_next.setSingleShot(true);
     connect(&m_next, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     m_periodic.setInterval(kPeriodMs);
-    connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::syncNow);
+    connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     connect(&m_account, &AccountSession::signedIn, this, [this](const QString& uid) {
         switchAccountIfNeeded(uid); // before the first pass of this account
         m_periodic.start();
@@ -74,7 +74,12 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_queued = false;
         m_wantFull = false;
         m_lastFullStart = -1;
+        m_windowUntil = 0;
+        m_lastOk = true;
+        m_lastPassEnd = -1;
+        updatePeriod();
     });
+    connect(&m_log, &CatchLog::created, this, [this] { startWindow(); });
     connect(&m_log, &CatchLog::edited, this, [this] {
         emit statusChanged(); // pending (a NOTIFY of statusChanged) changed with the edit
         schedule(kEditDelayMs);
@@ -83,6 +88,26 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_periodic.start();
         schedule(0);
     }
+}
+
+void SyncEngine::startWindow() { m_windowUntil = m_now() + kWindowMs; }
+
+void SyncEngine::updatePeriod()
+{
+    const int want = m_onPower && m_lastOk ? kPowerPeriodMs : kPeriodMs;
+    if (m_periodic.interval() == want)
+        return;
+    m_periodic.setInterval(want); // restarts a running timer
+}
+
+void SyncEngine::setOnPower(bool onPower)
+{
+    if (m_onPower == onPower)
+        return;
+    m_onPower = onPower;
+    updatePeriod();
+    if (onPower && m_periodic.isActive() && m_lastOk && m_lastPassEnd >= 0 && m_now() - m_lastPassEnd >= kPowerPeriodMs)
+        schedule(0);
 }
 
 int SyncEngine::pendingForSignOut() { return m_sync.pendingCount(); }
@@ -245,10 +270,14 @@ void SyncEngine::finishPass()
     m_running = false;
     if (m_account.state() != QStringLiteral("signedIn"))
         return; // signed out during the pass: no status, no retry timer
+    if (!m_ended) {
+        m_lastOk = !m_failedOffline && !m_failedOther;
+        m_lastPassEnd = m_now();
+    }
     if (m_ended) {
         emit statusChanged();
     } else if (m_failedOffline && !m_failedOther) {
-        setStatus(QStringLiteral("Offline")); // no backoff growth: the 15 minute timer or a trigger tries again
+        setStatus(QStringLiteral("Offline")); // no backoff growth, no window step: the 15 minute timer or a trigger tries again
     } else if (m_failedOther || m_failedOffline) {
         setStatus(m_error.isEmpty() ? QStringLiteral("Sync failed, trying again soon") : m_error);
         failBackoff();
@@ -256,6 +285,12 @@ void SyncEngine::finishPass()
         m_backoffS = kBackoffFirstS;
         const QDateTime t = QDateTime::fromMSecsSinceEpoch(m_now()).toLocalTime();
         setStatus(QStringLiteral("Last sync: ") + QLocale::c().toString(t, QStringLiteral("h:mm AP")));
+        if (m_now() < m_windowUntil)
+            schedule(kWindowStepMs); // spec 6.3: 30 s after the pass ended
+    }
+    if (!m_ended) {
+        updatePeriod();
+        m_periodic.start(); // the period counts from the end of the pass, so a window never stacks with it
     }
     if (m_queued && !m_ended)
         requestPass();
@@ -633,7 +668,12 @@ bool SyncEngine::mergeRemoteCatch(const Catch& rec)
 {
     std::optional<Catch> local = m_catches.get(rec.id);
     if (!local)
-        return !rec.deleted && m_sync.applyRemoteCatch(rec);
+    {
+        const bool applied = !rec.deleted && m_sync.applyRemoteCatch(rec);
+        if (applied)
+            startWindow(); // spec 6.3: a catch new to this plotter, from any other device
+        return applied;
+    }
     bool changed = false;
     if (!local->deleted && !rec.photoRemoved.isEmpty() && local->photoRemoved != rec.photoRemoved) {
         // The account flagged a photo as removed: applies whichever side is newer. Saving does not touch

@@ -1978,6 +1978,188 @@ private slots:
         QCOMPARE(e->pendingForSignOut(), 4);
         QCOMPARE(e->pendingForSignOut(), r.sync->pendingCount());
     }
+
+    // Spec 6.3, 6.4, 6.8: power period, catch window, offline and failed rules.
+    void onPowerPeriodIsOneMinute()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        e->syncNow();
+        QCOMPARE(e->periodicIntervalMs(), 60'000);
+        e->setOnPower(false);
+        QCOMPARE(e->periodicIntervalMs(), 900'000);
+    }
+    void powerOnRunsStalePass()
+    {
+        for (const int gap : {120'000, 30'000}) {
+            Rig r;
+            FakeHttpClient acc, http;
+            auto s = makeSession(acc);
+            signIn(*s, acc);
+            quietPass(http, true);
+            auto e = makeEngine(r, *s, http);
+            e->syncNow();
+            m_now += gap;
+            e->setOnPower(true);
+            QCOMPARE(e->pendingDelayMs(), gap == 120'000 ? 0 : -1);
+        }
+    }
+    void offlineDropsToFifteen()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        http.expect("GET", kUser, offlineReply());
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        emit r.log->created("c1");
+        e->syncNow();
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        QCOMPARE(e->periodicIntervalMs(), 900'000);
+        QCOMPARE(e->pendingDelayMs(), -1);
+        QVERIFY(e->windowUntilMs() > m_now); // the window keeps its wall-clock end
+    }
+    void windowResumesAfterOfflineWhenTimeLeft()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        http.expect("GET", kUser, offlineReply());
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        emit r.log->created("c1");
+        e->syncNow();
+        m_now += 60'000;
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), 30'000);
+    }
+    void failureBackoffBeatsWindowAndPower()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        http.expect("GET", kUser, reply(500));
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        emit r.log->created("c1");
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+        QCOMPARE(e->periodicIntervalMs(), 900'000);
+    }
+    void failingAccountWithWindowNeverFasterThanBackoff()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        for (int i = 0; i < 4; ++i)
+            http.expect("GET", kUser, reply(500));
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        emit r.log->created("c1");
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+        e->triggerScheduled();
+        QCOMPARE(e->pendingDelayMs(), 120'000);
+        e->triggerScheduled();
+        QCOMPARE(e->pendingDelayMs(), 240'000);
+        QCOMPARE(http.sent.size(), 3); // one call per pass, no App Check refresh storm
+    }
+    void fishTapStartsWindow()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        QCOMPARE(e->windowUntilMs(), qint64(0));
+        emit r.log->created("c1");
+        QCOMPARE(e->windowUntilMs(), m_now + 600'000);
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), 30'000);
+    }
+    void windowEnds()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        emit r.log->created("c1");
+        m_now += 600'000;
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), -1);
+    }
+    void pulledNewCatchStartsWindow()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("n", 100, "Coho", "phone"), "2026-12-06T10:00:00Z")}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(e->windowUntilMs(), m_now + 600'000);
+        QCOMPARE(e->pendingDelayMs(), 30'000);
+    }
+    void pulledEditNoWindow()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        userExists(http);
+        deviceNew(http);
+        r.catches->save(mk("a", 100, "Coho", "phone"));
+        r.sync->markCatchSynced("a", 100);
+        http.expect("POST", kUser + ":runQuery", rowsReply({remoteDoc(mk("a", 200, "Chinook", "phone"), "2026-12-06T10:00:00Z")}));
+        http.expect("POST", kUser + ":runQuery", rowsReply({}));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(r.catches->get("a")->species, QStringLiteral("Chinook"));
+        QCOMPARE(e->windowUntilMs(), qint64(0));
+        QCOMPARE(e->pendingDelayMs(), -1);
+    }
+    void signOutEndsWindow()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        auto e = makeEngine(r, *s, http);
+        emit r.log->created("c1");
+        QVERIFY(e->windowUntilMs() > 0);
+        s->signOut();
+        QCOMPARE(e->windowUntilMs(), qint64(0));
+    }
+    void batteryPeriodicPassIsFull()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        m_now += SyncEngine::kPeriodMs; // the periodic timer fires 15 minutes after the pass ended
+        quietPass(http, false);
+        e->triggerScheduled();
+        QVERIFY(e->lastPassFull());
+        QVERIFY(http.allUsed());
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSyncEngine)
