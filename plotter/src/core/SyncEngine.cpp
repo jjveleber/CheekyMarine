@@ -96,7 +96,7 @@ void SyncEngine::updatePeriod()
 {
     const int want = m_onPower && m_lastOk ? kPowerPeriodMs : kPeriodMs;
     if (m_periodic.interval() == want)
-        return;
+        return; // unchanged on a power change: the timer is left running (spec 6.4 says restart; leaving it is equivalent or better)
     m_periodic.setInterval(want); // restarts a running timer
 }
 

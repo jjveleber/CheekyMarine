@@ -70,6 +70,8 @@ public:
     int periodicIntervalMs() const { return m_periodic.isActive() ? m_periodic.interval() : -1; }
     // Epoch ms the catch window (spec 6.3) ends, 0 when none.
     qint64 windowUntilMs() const { return m_windowUntil; }
+    // Test only: the regular timer (fire it with invokeMethod "timeout", read remainingTime()).
+    QTimer& periodicTimerForTest() { return m_periodic; }
     // Whether the last started pass was full (spec 6.6): a light pass skips the lastSeenAt PATCH and steps 6 and 7.
     bool lastPassFull() const { return m_passFull; }
     // What the scheduled timer does when it fires.

@@ -2145,6 +2145,55 @@ private slots:
         s->signOut();
         QCOMPARE(e->windowUntilMs(), qint64(0));
     }
+    void periodicTimeoutRunsLightScheduledPass()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        e->syncNow();
+        QVERIFY(e->lastPassFull());
+        http.sent.clear();
+        lightPass(http);
+        QMetaObject::invokeMethod(&e->periodicTimerForTest(), "timeout"); // same m_now: a scheduled pass is light, syncNow would be full
+        QVERIFY(!e->lastPassFull());
+        QVERIFY(http.allUsed());
+    }
+    void periodicRestartsAtPassEnd()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        quietPass(http, false);
+        auto e = makeEngine(r, *s, http);
+        e->setOnPower(true);
+        e->syncNow();
+        QVERIFY(e->periodicTimerForTest().remainingTime() > 55'000);
+        QVERIFY(e->periodicTimerForTest().remainingTime() <= 61'000);
+        e->setOnPower(false);
+        e->syncNow();
+        QVERIFY(e->periodicTimerForTest().remainingTime() > 895'000);
+        QVERIFY(e->periodicTimerForTest().remainingTime() <= 901'000);
+    }
+    void powerOnAfterFailureDoesNotSchedule()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        http.expect("GET", kUser, reply(500));
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+        m_now += 120'000;
+        e->setOnPower(true);
+        QCOMPARE(e->pendingDelayMs(), 60'000);
+    }
     void batteryPeriodicPassIsFull()
     {
         Rig r;
