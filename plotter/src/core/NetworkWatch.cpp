@@ -21,6 +21,7 @@ bool NetworkWatch::start()
     m_online = info->reachability() == QNetworkInformation::Reachability::Online;
     connect(info, &QNetworkInformation::reachabilityChanged, this,
         [this](QNetworkInformation::Reachability r) { setOnline(r == QNetworkInformation::Reachability::Online); });
+    qInfo() << "NetworkWatch: backend" << info->backendName() << "online" << m_online;
     return true;
 }
 
