@@ -2209,6 +2209,207 @@ private slots:
         QVERIFY(e->lastPassFull());
         QVERIFY(http.allUsed());
     }
+    // Spec 6.2, 6.5, 6.7: the sheet hold, its 2 minute cap, and network up.
+    void heldEditsSendNothing()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled(); // the start-up pass
+        http.sent.clear();
+        r.log->setSheetOpen(true);
+        QVERIFY(e->held());
+        emit r.log->edited();
+        e->triggerScheduled();
+        QVERIFY(http.sent.isEmpty());
+        QMetaObject::invokeMethod(&e->periodicTimerForTest(), "timeout");
+        QVERIFY(http.sent.isEmpty());
+    }
+    void closeRunsAtOnce()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        http.sent.clear();
+        r.log->setSheetOpen(true);
+        emit r.log->edited();
+        e->triggerScheduled();
+        QVERIFY(http.sent.isEmpty());
+        r.log->setSheetOpen(false);
+        QVERIFY(!e->held());
+        QCOMPARE(e->holdCapRemainingMs(), -1);
+        QCOMPARE(e->pendingDelayMs(), 0);
+        lightPass(http);
+        e->triggerScheduled();
+        QCOMPARE(http.sent.size(), 2);
+        QVERIFY(http.allUsed());
+    }
+    void capRunsOnePass()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        http.sent.clear();
+        r.log->setSheetOpen(true);
+        // A coarse QTimer may report up to 5% over its interval.
+        QVERIFY(e->holdCapRemainingMs() > SyncEngine::kHoldCapMs * 95 / 100);
+        QVERIFY(e->holdCapRemainingMs() <= SyncEngine::kHoldCapMs * 105 / 100);
+        emit r.log->edited();
+        e->triggerScheduled();
+        QVERIFY(http.sent.isEmpty());
+        lightPass(http);
+        e->holdCapReached();
+        QCOMPARE(http.sent.size(), 2); // one pass at once
+        QVERIFY(!e->held());
+        QVERIFY(r.log->sheetOpen());
+        http.sent.clear();
+        lightPass(http);
+        emit r.log->edited();
+        e->triggerScheduled();
+        QCOMPARE(http.sent.size(), 2); // normal triggers again, the sheet still open
+        QVERIFY(http.allUsed());
+    }
+    void pinSwitchKeepsCap()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        auto e = makeEngine(r, *s, http);
+        r.log->setSheetOpen(true);
+        const int before = e->holdCapRemainingMs();
+        QVERIFY(before > 0);
+        QTest::qWait(30);
+        r.log->setSheetOpen(true); // a pin tap switching catches keeps the sheet open
+        const int after = e->holdCapRemainingMs();
+        QVERIFY(after > 0);
+        QVERIFY(after < before); // not restarted
+        e->holdCapReached();
+        QVERIFY(!e->held()); // one cap releases it
+    }
+    void syncNowNotHeld()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        r.log->setSheetOpen(true);
+        QVERIFY(e->held());
+        e->syncNow();
+        QCOMPARE(http.sent.size(), 6);
+        QVERIFY(e->lastPassFull());
+        QVERIFY(http.allUsed());
+    }
+    void syncNowQueuedDuringPassNotHeld()
+    {
+        Rig r;
+        FakeHttpClient acc;
+        DeferHttp http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http.inner, true);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(e->running());
+        r.log->setSheetOpen(true);
+        e->syncNow(); // queued behind the running pass
+        quietPass(http.inner, false);
+        http.pump();
+        QVERIFY(!e->running());
+        QVERIFY(http.inner.allUsed()); // the queued Sync now ran while held
+    }
+    void queuedTriggerWaitsWhileHeld()
+    {
+        Rig r;
+        FakeHttpClient acc;
+        DeferHttp http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http.inner, true);
+        auto e = makeEngine(r, *s, http);
+        e->syncNow();
+        QVERIFY(e->running());
+        r.log->setSheetOpen(true);
+        emit r.log->edited(); // queued behind the running pass
+        http.pump(); // the running pass finishes
+        QVERIFY(!e->running());
+        QVERIFY(!http.holding()); // the queued one did not start
+        QCOMPARE(http.inner.sent.size(), 6);
+        r.log->setSheetOpen(false);
+        QCOMPARE(e->pendingDelayMs(), 0);
+    }
+    void networkUpRunsAFullPass()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        quietPass(http, true);
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        e->networkUp();
+        QCOMPARE(e->pendingDelayMs(), 0);
+        quietPass(http, false);
+        e->triggerScheduled();
+        QVERIFY(e->lastPassFull()); // a light pass otherwise: same m_now as the last full one
+        QVERIFY(http.allUsed());
+    }
+    void networkUpWaitsForClose()
+    {
+        // Fish tap while offline, then the hotspot comes up with the sheet still open.
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        http.expect("GET", kUser, offlineReply());
+        auto e = makeEngine(r, *s, http);
+        e->triggerScheduled();
+        QCOMPARE(e->status(), QStringLiteral("Offline"));
+        http.sent.clear();
+        r.log->setSheetOpen(true);
+        emit r.log->created("c1");
+        emit r.log->edited();
+        e->networkUp();
+        e->triggerScheduled();
+        QVERIFY(http.sent.isEmpty());
+        r.log->setSheetOpen(false);
+        QCOMPARE(e->pendingDelayMs(), 0);
+        quietPass(http, true);
+        e->triggerScheduled();
+        QVERIFY(e->lastPassFull());
+        const QStringList sq = seq(http);
+        QVERIFY(sq.contains("PATCH " + kUser + "?updateMask.fieldPaths=lastSeenAt"));
+        QCOMPARE(sq.count("POST " + kUser + ":runQuery"), 2); // catch query and track query
+        QVERIFY(http.allUsed());
+    }
+    void signOutClearsCap()
+    {
+        Rig r;
+        FakeHttpClient acc, http;
+        auto s = makeSession(acc);
+        signIn(*s, acc);
+        auto e = makeEngine(r, *s, http);
+        r.log->setSheetOpen(true);
+        QVERIFY(e->holdCapRemainingMs() > 0);
+        e->holdCapReached();
+        QVERIFY(!e->held());
+        s->signOut();
+        QCOMPARE(e->holdCapRemainingMs(), -1);
+        QVERIFY(e->held()); // capReached cleared: the open sheet holds again
+    }
 };
 
 QTEST_GUILESS_MAIN(TstSyncEngine)

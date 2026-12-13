@@ -38,6 +38,7 @@ public:
     static constexpr int kWindowStepMs = 30'000;
     static constexpr int kEditDelayMs = 2000;
     static constexpr int kFullEveryMs = 15 * 60 * 1000;
+    static constexpr int kHoldCapMs = 2 * 60 * 1000;
     static constexpr int kBackoffFirstS = 60;
     static constexpr int kBackoffMaxS = 900;
     static constexpr qint64 kAccountTrackCap = 500000;
@@ -60,6 +61,16 @@ public:
     // Wall power (spec 6.4): the regular period is 1 minute on power while passes end OK, else 15 minutes.
     // Going on power runs a pass at once when the last OK pass ended over a minute ago.
     void setOnPower(bool onPower);
+
+    // Network up (spec 6.5): a full pass, which waits while the sheet hold is on (spec 6.7).
+    void networkUp();
+    // Sheet hold (spec 6.2, 6.7): the catch sheet is open and the 2 minute cap has not been reached.
+    // While held, no pass starts from a timer or trigger; Sync now still runs.
+    bool held() const;
+    // Test seam: what the cap timer does when it fires.
+    void holdCapReached();
+    // Test seam: ms left on the cap timer, -1 when it is not running.
+    int holdCapRemainingMs() const { return m_holdCap.isActive() ? m_holdCap.remainingTime() : -1; }
 
     // trackClearedBefore (epoch ms) as the user doc touch last read it; 0 when new or never read.
     qint64 trackClearedBefore() const { return m_trackClearedBefore; }
@@ -114,6 +125,7 @@ private:
     void setStatus(const QString& s);
     void failBackoff();
     void startWindow();
+    void sheetOpenChanged(); // turns the sheet hold and its cap on and off (spec 6.2, 6.7)
     void updatePeriod(); // sets the periodic interval from power and the last pass; restarts it when running
     void switchAccountIfNeeded(const QString& uid);
 
@@ -160,11 +172,14 @@ private:
     std::function<qint64()> m_now;
 
     QTimer m_next;     // one shot: the scheduled pass
+    QTimer m_holdCap;  // one shot: kHoldCapMs after the sheet hold turned on
+    bool m_capReached = false; // the cap timer fired while the sheet stayed open
     QTimer m_periodic; // 1 minute on power after an OK pass, else 15 minutes, while signed in
     int m_nextDelayMs = -1;
     int m_backoffS = kBackoffFirstS;
     bool m_running = false;
     bool m_queued = false;
+    bool m_queuedSyncNow = false; // the queued request includes a Sync now, which the sheet hold never waits for
     bool m_wantFull = false;  // a request asked for a full pass; kept in the queued pass too
     bool m_passFull = false;  // the pass that last started is full
     qint64 m_lastFullStart = -1; // m_now() when the last full pass started; not persisted

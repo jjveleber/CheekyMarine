@@ -55,6 +55,9 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
     m_next.setSingleShot(true);
     connect(&m_next, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     m_periodic.setInterval(kPeriodMs);
+    m_holdCap.setSingleShot(true);
+    connect(&m_holdCap, &QTimer::timeout, this, &SyncEngine::holdCapReached);
+    connect(&m_log, &CatchLog::sheetOpenChanged, this, &SyncEngine::sheetOpenChanged);
     connect(&m_periodic, &QTimer::timeout, this, &SyncEngine::triggerScheduled);
     connect(&m_account, &AccountSession::signedIn, this, [this](const QString& uid) {
         switchAccountIfNeeded(uid); // before the first pass of this account
@@ -72,8 +75,11 @@ SyncEngine::SyncEngine(AccountSession& account, HttpClient& http, SyncStore& syn
         m_next.stop();
         m_nextDelayMs = -1;
         m_queued = false;
+        m_queuedSyncNow = false;
         m_wantFull = false;
         m_lastFullStart = -1;
+        m_holdCap.stop(); // the hold is never kept across accounts (spec 6.2)
+        m_capReached = false;
         m_windowUntil = 0;
         m_lastOk = true;
         m_lastPassEnd = -1;
@@ -108,6 +114,35 @@ void SyncEngine::setOnPower(bool onPower)
     updatePeriod();
     if (onPower && m_periodic.isActive() && m_lastOk && m_lastPassEnd >= 0 && m_now() - m_lastPassEnd >= kPowerPeriodMs)
         schedule(0);
+}
+
+void SyncEngine::networkUp()
+{
+    m_wantFull = true;
+    schedule(0);
+}
+
+bool SyncEngine::held() const { return m_log.sheetOpen() && !m_capReached; }
+
+// Spec 6.7: the cap ends the pause while the sheet is still open: one pass at once, then the normal timers.
+void SyncEngine::holdCapReached()
+{
+    if (!m_log.sheetOpen())
+        return;
+    m_capReached = true;
+    triggerScheduled();
+}
+
+void SyncEngine::sheetOpenChanged()
+{
+    if (m_log.sheetOpen()) {
+        if (!m_holdCap.isActive() && !m_capReached)
+            m_holdCap.start(kHoldCapMs); // counts from when the hold turned on, not restarted by a pin switch
+        return;
+    }
+    m_holdCap.stop();
+    m_capReached = false;
+    schedule(0); // spec 6.2: what came due while held runs now
 }
 
 int SyncEngine::pendingForSignOut() { return m_sync.pendingCount(); }
@@ -156,6 +191,8 @@ QVariantMap SyncEngine::phoneSummary() const
 void SyncEngine::syncNow()
 {
     m_wantFull = true;
+    if (m_running)
+        m_queuedSyncNow = true;
     requestPass();
 }
 
@@ -184,6 +221,8 @@ void SyncEngine::triggerScheduled()
 {
     m_next.stop();
     m_nextDelayMs = -1;
+    if (held())
+        return; // spec 6.7: the hold turning off schedules the pass (m_wantFull is kept for it)
     requestPass();
 }
 
@@ -203,6 +242,7 @@ void SyncEngine::startPass()
     m_nextDelayMs = -1;
     m_running = true;
     m_queued = false;
+    m_queuedSyncNow = false;
     const qint64 now = m_now();
     m_passFull = m_wantFull || m_lastFullStart < 0 || now - m_lastFullStart >= kFullEveryMs;
     m_wantFull = false;
@@ -292,8 +332,12 @@ void SyncEngine::finishPass()
         updatePeriod();
         m_periodic.start(); // the period counts from the end of the pass, so a window never stacks with it
     }
-    if (m_queued && !m_ended)
-        requestPass();
+    if (m_queued && !m_ended) {
+        if (held() && !m_queuedSyncNow)
+            m_queued = false; // spec 6.7: a queued trigger waits for the hold to turn off, which schedules it
+        else
+            requestPass();
+    }
 }
 
 void SyncEngine::failBackoff()
