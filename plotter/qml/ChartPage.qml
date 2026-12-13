@@ -85,6 +85,10 @@ Item {
         sheetCatch = id
     }
     function closeCatch() { sheetCatch = "" }
+    // Sync holds its full pass while the catch sheet is open on the visible chart page (sync timing
+    // spec 6.2). A pin tap switches sheetCatch id to id, so the hold never drops and restarts.
+    readonly property bool sheetHeld: sheetCatch !== "" && visible
+    onSheetHeldChanged: if (catchLog) catchLog.setSheetOpen(sheetHeld)
     // The toast after a fish button tap, with the chips; hidden after catchToastMs.
     property int catchToastMs: 3000
     property string catchToastText: ""
@@ -103,10 +107,13 @@ Item {
         const id = catchLog.logCatch()
         if (id === "") {
             showCatchToast("Catch not logged", true)
+            catchLog.setSheetOpen(sheetHeld)
             return
         }
         showCatchToast("Catch logged " + catchLog.info(id).logged, false)
         openCatch(id)
+        // C++ logCatch() set the hold before this sheet opened: settle it to what is on screen.
+        catchLog.setSheetOpen(sheetHeld)
     }
     // Off also closes a tap-mode bar, so the fields go back to now (spec 6.6).
     onCallOnChanged: if (!callOn) {
