@@ -14,6 +14,12 @@ cannot see (leaving the dock, a stop, anything odd).
       rule starts `cheekymarine-can0.service` when it is plugged in.
       If a fake `can0` stays, the adapter comes up as `can1` and the
       plotter shows the replay, not the boat.
+- [ ] Then `sudo systemctl restart n2kd`, so real frames start a new
+      raw log file (n2kd keeps appending to the open file otherwise).
+      `ls /var/lib/cheekymarine/rawlog`, then
+      `python3 outing.py mark "fake bus off, real log after FILE"` with
+      the newest file name. Files from 000009 up to that one are replay
+      (7 CAN IDs, fishing.log), not the boat.
 - [ ] Plotter release installed (set from GitHub releases only).
 
 ## At the dock
@@ -22,13 +28,17 @@ cannot see (leaving the dock, a stop, anything odd).
       address claim about 1600 times a second in listen-only).
 - [ ] 2. Connect the drop to the new tee. VHF 215 stays connected.
       `python3 outing.py mark "dock connected"`
-      `python3 outing.py status` (LISTEN-ONLY, 250 kbit/s, errors 0)
-      `python3 outing.py census --minutes 2` (VHF 215 present? AIS?)
+      `python3 outing.py status` (LISTEN-ONLY, 250000 bit/s, errors 0)
+      Wait 2 minutes, then
+      `python3 outing.py census --since-mark "dock connected"`
+      (VHF 215 present? AIS?)
 - [ ] 3. Ask the devices to report (engine off, Garmin on, owner at the
       Dell keyboard, hand near the adapter USB cable):
       `sudo ./tx-test.sh SA` with a free SA from the census (251 was
-      free last time). Abort rules as in the spec, section Transmit
-      test. After it: `python3 outing.py status` says LISTEN-ONLY.
+      free last time). Preconditions and abort rules: section
+      "Transmit test" in `checklists/storage.md` (photo of the Garmin
+      device list before and after). After it: `python3 outing.py
+      status` says LISTEN-ONLY.
 - [ ] 4. Start the engine.
       `python3 outing.py mark "engine running"`
 
