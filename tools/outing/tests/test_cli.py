@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import tempfile
 import time
 import unittest
@@ -120,6 +121,19 @@ class CliTest(unittest.TestCase):
         self.assertIn("copied 1 files", out)
         self.assertEqual((dest / newest).read_bytes(),
                          (self.raw / newest).read_bytes())
+
+    def test_mark_ago(self):
+        before = time.time()
+        rc, out = run(*self.args("mark", "--ago", "2", "left", "dock"))
+        self.assertEqual(rc, 0)
+        self.assertIn("left dock", out)
+        t = json.loads(Path(self.marks).read_text())["t"]
+        self.assertAlmostEqual(t, before - 120, delta=5)
+
+    def test_mark_ago_refuses_negative(self):
+        rc, out = run(*self.args("mark", "--ago", "-1", "x"))
+        self.assertNotEqual(rc, 0)
+        self.assertFalse(Path(self.marks).exists())
 
     def test_marks_survives_bad_line(self):
         Path(self.marks).write_text(

@@ -26,13 +26,16 @@ no N2K connection. On CapnButts.
 
 ## Virtual bus rehearsal
 
-The real can0 is in the way. Mask the unit for this boot, then make a
-vcan named can0 (real adapter unplugged).
+Make a vcan named can0 (real adapter unplugged). No mask: the unit
+lives in /etc/systemd/system, so `systemctl mask --runtime` does
+nothing. The udev rule starts `cheekymarine-can0.service` when can0
+appears; on a vcan its bitrate step fails and leaves can0 down, so
+bring it up again after the add.
 
-- [ ] `sudo systemctl mask --runtime cheekymarine-can0.service`
 - [ ] `sudo modprobe vcan`
 - [ ] `sudo ip link add can0 type vcan`
-- [ ] `sudo ip link set can0 up`
+- [ ] `sudo ip link set can0 up` (again if `ip link show can0` says
+      DOWN a moment later)
 - [ ] Replay the fixture (any `candump -L` log, for example the
       plotter's `navigating.log`) in a second terminal:
       `canplayer -l i -I navigating.log`
@@ -77,7 +80,6 @@ vcan named can0 (real adapter unplugged).
 
 - [ ] Stop `canplayer` (Ctrl-C).
 - [ ] `sudo ip link del can0`
-- [ ] `sudo systemctl unmask --runtime cheekymarine-can0.service`
 - [ ] Plug the adapter in again; `python3 outing.py status` says
       LISTEN-ONLY.
 - [ ] The vcan runs left `tx-test start`, `tx-test end` and

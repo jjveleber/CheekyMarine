@@ -498,7 +498,7 @@ class AutoTest(ScriptCase):
 
     def setUp(self):
         super().setUp()
-        self.env.update(TX_BASELINE_S="1", TX_PRESEND_S="0",
+        self.env.update(TX_BASELINE_S="3", TX_PRESEND_S="0",
                         SHIM_BEAT="100000")
 
     def auto(self, sa=240, on_line=None, close_on=None):
@@ -622,9 +622,9 @@ class AutoTest(ScriptCase):
         self.assert_aborted()
 
     def test_auto_aborts_when_source_goes_silent(self):
-        # beats for about 1.5 s, then silent; the check after normal
+        # beats for about 3 s, then silent; the check after normal
         # mode comes after the 10 s floor
-        self.env.update(SHIM_BEAT="25", TX_WAIT_NORMAL="13")
+        self.env.update(SHIM_BEAT="50", TX_WAIT_NORMAL="13")
         rc, out = self.auto()
         self.assertEqual(rc, 1, out)
         self.assertIn("source 35 (0x23) dropped", out)
@@ -709,7 +709,7 @@ class AutoTest(ScriptCase):
     def test_auto_rechecks_liveness_before_send(self):
         # the source stops during the claim countdown: the check right
         # before the send sees it dropped, so nothing is sent
-        self.env.update(SHIM_BEAT="25", TX_PRESEND_S="13")
+        self.env.update(SHIM_BEAT="50", TX_PRESEND_S="13")
         rc, out = self.auto()
         self.assertEqual(rc, 1, out)
         self.assertIn("source 35 (0x23) dropped", out)

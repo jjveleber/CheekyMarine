@@ -38,12 +38,17 @@ def run_status(args):
 
 def register_mark(sub):
     p = sub.add_parser("mark", help="add a timestamped mark")
+    p.add_argument("--ago", type=float, default=0.0, metavar="MIN",
+                   help="the event was MIN minutes ago")
     p.add_argument("text", nargs="+")
 
 
 def run_mark(args):
+    if not 0 <= args.ago <= 24 * 60:
+        raise LogError("--ago must be 0 to 1440 minutes")
     try:
-        m = marks.add(args.marks, " ".join(args.text))
+        m = marks.add(args.marks, " ".join(args.text),
+                      time.time() - args.ago * 60)
     except OSError as e:
         raise LogError("cannot write marks file %s (%s)"
                        % (args.marks, e.strerror))
@@ -187,8 +192,11 @@ def run_txcheck(args):
         status.read_ip(args.iface))
     if args.live:
         live = read_live(args.live)
-        gone = txframes.dropped(txframes.read_frames(Path(args.log)), live,
-                                time.time())
+        frames = txframes.read_frames(Path(args.log))
+        now = time.time()
+        if txframes.clock_back(frames, now):
+            problems.append("clock stepped back: ages unreliable")
+        gone = txframes.dropped(frames, live, now)
         for src, age, limit in gone:
             problems.append("source %d (0x%02X) dropped: silent %.1f s, "
                             "limit %.1f s" % (src, src, age, limit))
@@ -224,7 +232,7 @@ def run_txbaseline(args):
     found = txframes.baseline_sources(frames, args.since, args.until)
     found.pop(args.sa, None)
     if not found:
-        print("baseline: no source sent %d frames in %.0f s"
+        print("baseline: no source heard in %d distinct seconds of %.0f s"
               % (txframes.BASELINE_MIN_FRAMES, args.until - args.since))
         print("bus silent, A1 not met")
         return 1

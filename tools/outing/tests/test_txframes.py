@@ -11,6 +11,7 @@ from outinglib import status
 from outinglib.pgndb import decode_name
 from outinglib.logread import parse_line
 from outinglib.txframes import (baseline_sources, claim_frame, dropped,
+                                clock_back,
                                 frames, request_frame, txcheck)
 
 FIX = Path(__file__).parent / "fixtures"
@@ -142,6 +143,19 @@ class LiveTest(unittest.TestCase):
         fr = beat(0x23, 100.0, 160.0, 1.0) + beat(0x40, 140.0, 141.0, 0.5)
         base = baseline_sources(fr, 100.0, 130.0)
         self.assertEqual(dropped(fr, base, 161.0), [])
+
+
+    def test_burst_not_a_baseline_source(self):
+        # one fast-packet reply: 20 frames within 20 ms (M4)
+        fr = beat(0x23, 100.0, 100.019, 0.001)
+        self.assertEqual(baseline_sources(fr, 100.0, 130.0), {})
+
+    def test_clock_back(self):
+        fr = beat(0x23, 100.0, 140.0, 1.0)
+        self.assertFalse(clock_back(fr, 140.5))
+        self.assertFalse(clock_back(fr, 139.5))
+        self.assertTrue(clock_back(fr, 138.5))
+        self.assertFalse(clock_back([], 1.0))
 
 
 class CliTest(unittest.TestCase):

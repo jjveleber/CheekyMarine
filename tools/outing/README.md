@@ -29,9 +29,9 @@ Output is short plain text for a phone screen.
 | Command | What it does |
 |---|---|
 | `status` | can0 mode and counters, n2kd, newest log, disk |
-| `mark "text"` | timestamped note, same clock as the raw log |
+| `mark "text"` | timestamped note, same clock as the raw log; `--ago MIN` for an event MIN minutes ago |
 | `marks` | list marks, newest last |
-| `keep` | copy closed raw logs to `~/outing/keep` |
+| `keep` | copy raw logs to `~/outing/keep`, the open one too |
 | `census` | devices on the bus and what they send |
 | `values` | decoded value quality, n2kd cross-check |
 
@@ -60,8 +60,8 @@ Notes:
   values. That alone is not a decode fault.
 - `values --ais` prints counts only (no MMSIs). AIS targets are not in
   the per-field table.
-- `keep` copies only closed files (not the newest). Run it as files
-  close during the outing if bus load is high.
+- `keep` copies every raw log, the open newest one too, and copies a
+  file again when it has grown. Run it every hour or so on the water.
 - Options before the command: `--rawlog DIR`, `--iface IFACE`,
   `--marks FILE`, `--pgns PATH`.
 - Any problem with the raw log prints one line and exits 2. An n2kd

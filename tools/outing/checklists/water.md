@@ -10,10 +10,8 @@ cannot see (leaving the dock, a stop, anything odd).
 
 - [ ] Remove any fake bus left from bench tests: stop `canplayer`,
       delete the vcan `can0` (`sudo ip link delete can0` only if
-      `ip -details link show can0` says `vcan`), then
-      `sudo systemctl unmask --runtime cheekymarine-can0.service`
-      (harmless if not masked). The adapter's udev rule starts the
-      service when it is plugged in.
+      `ip -details link show can0` says `vcan`). The adapter's udev
+      rule starts `cheekymarine-can0.service` when it is plugged in.
       If a fake `can0` stays, the adapter comes up as `can1` and the
       plotter shows the replay, not the boat.
 - [ ] Plotter release installed (set from GitHub releases only).
@@ -37,7 +35,8 @@ cannot see (leaving the dock, a stop, anything odd).
 ## Underway
 
 - [ ] Drive as usual. Owner marks: `python3 outing.py mark "text"`
-      (or tell the analyst and it marks).
+      (or tell the analyst and it marks). Late mark for something a
+      few minutes ago: `python3 outing.py mark --ago 3 "text"`.
 - [ ] Every hour or so: `python3 outing.py keep` (copies the log files,
       the open one too).
 

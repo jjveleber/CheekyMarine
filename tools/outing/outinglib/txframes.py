@@ -56,15 +56,16 @@ def read_frames(log):
 
 
 def baseline_sources(frames, since, until):
-    """Sources with at least 3 frames in [since, until], each mapped to
-    its largest gap between frames (s)."""
+    """Sources heard in at least 3 distinct seconds of [since, until],
+    each mapped to its largest gap between frames (s). A one-off
+    fast-packet burst is not a steady source."""
     times = {}
     for fr in frames:
         if since <= fr.ts <= until:
             times.setdefault(fr.src, []).append(fr.ts)
     out = {}
     for src, ts in sorted(times.items()):
-        if len(ts) >= BASELINE_MIN_FRAMES:
+        if len({int(t) for t in ts}) >= BASELINE_MIN_FRAMES:
             ts.sort()
             out[src] = max(b - a for a, b in zip(ts, ts[1:]))
     return out
@@ -84,6 +85,13 @@ def dropped(frames, baseline, now):
         if age > limit:
             out.append((src, age, limit))
     return out
+
+
+def clock_back(frames, now, slack=1.0):
+    """True when now is more than slack seconds older than the newest
+    frame: the wall clock stepped back, so ages would read low."""
+    newest = max((fr.ts for fr in frames), default=None)
+    return newest is not None and now < newest - slack
 
 
 def txcheck(log, sa, since, baseline, current):
