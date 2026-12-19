@@ -285,17 +285,25 @@ Item {
         // for a held one while its sheet is open):
         // a drag that starts on a tab or a chart button stays that button's.
         DragHandler {
+            id: panHandler
             target: null
             grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
             minimumPointCount: 1
             maximumPointCount: 1
             property vector2d last: Qt.vector2d(0, 0)
+            // Set by a pinch, cleared by the next press: the finger left down when a pinch ends one
+            // finger at a time does not pan (#116). Its translation counts from its press before the
+            // pinch, so a pan would jump the view, and drop follow.
+            property bool afterPinch: false
+            onGrabChanged: (transition, point) => {
+                if (point.state === EventPoint.Pressed) afterPinch = false
+            }
             onActiveChanged: {
                 last = Qt.vector2d(0, 0)
-                if (active) page.chartMap.userGesture()
+                if (active && !afterPinch) page.chartMap.userGesture()
             }
             onActiveTranslationChanged: {
-                if (!active) return
+                if (!active || afterPinch) return
                 page.chartMap.moveBy(Qt.point(activeTranslation.x - last.x, activeTranslation.y - last.y))
                 last = activeTranslation
             }
@@ -338,7 +346,10 @@ Item {
             minimumPointCount: 2
             rotationAxis.enabled: false
             property real last: 1
-            onActiveChanged: last = 1
+            onActiveChanged: {
+                last = 1
+                if (active) panHandler.afterPinch = true
+            }
             onActiveScaleChanged: {
                 if (!active) return
                 mapArea.zoomBy(activeScale / last, centroid.position)

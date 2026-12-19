@@ -55,8 +55,10 @@ TestCase {
             property int gestures: 0
             property int moves: 0
             property var scales: [] // scaleBy factors
+            property real panX: 0 // moveBy deltas, summed
+            property real panY: 0
             onUserGesture: gestures++
-            function moveBy(p) { moves++ }
+            function moveBy(p) { moves++; panX += p.x; panY += p.y }
             function scaleBy(f, p) { scales.push(f) }
         }
     }
@@ -392,6 +394,37 @@ TestCase {
         mouseDrag(map, 300, 300, 120, 0)
         compare(mapItem.gestures, 1, "a pan ends follow")
         verify(mapItem.moves > 0)
+    }
+
+    // #116: a pinch that ends one finger at a time does not pan. The finger left down has moved
+    // far from its press during the pinch; a pan from that press would jump the view, and drop
+    // follow. The left finger jitters a little, then lifts. Following and not.
+    function test_pinchEndingOneFingerFirstDoesNotPan_data() {
+        return [ { tag: "following", follow: true }, { tag: "not following", follow: false } ]
+    }
+    function test_pinchEndingOneFingerFirstDoesNotPan(data) {
+        chartStub.follow = data.follow
+        const mapItem = createTemporaryObject(mapStub, testCase)
+        const chart = makeChart({ chartMap: mapItem })
+        waitForRendering(chart)
+        const map = H.byName(chart, "mapArea")
+        touchEvent(map).press(0, map, 300, 300).press(1, map, 400, 300).commit()
+        for (let i = 1; i <= 10; ++i)
+            touchEvent(map).move(0, map, 300 - 10 * i, 300).move(1, map, 400 + 10 * i, 300).commit()
+        touchEvent(map).stationary(0).release(1, map, 500, 300).commit()
+        for (let i = 1; i <= 5; ++i) touchEvent(map).move(0, map, 200 + i, 300 + i).commit()
+        touchEvent(map).release(0, map, 205, 305).commit()
+        compare(mapItem.panX, 0, "the view does not jump")
+        compare(mapItem.moves, 0, "the view does not move")
+        compare(mapItem.gestures, 0, "no pan gesture, follow kept")
+
+        // A one-finger pan right after still pans, by the finger's travel.
+        touchEvent(map).press(0, map, 300, 300).commit()
+        for (let i = 1; i <= 10; ++i) touchEvent(map).move(0, map, 300 + 10 * i, 300).commit()
+        touchEvent(map).release(0, map, 400, 300).commit()
+        compare(mapItem.gestures, 1, "the next drag pans")
+        fuzzyCompare(mapItem.panX, 100, 1)
+        fuzzyCompare(mapItem.panY, 0, 1)
     }
 
     // A legend with no rows at all: no button that would open a blank sheet. Without a pack the
