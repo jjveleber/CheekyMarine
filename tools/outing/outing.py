@@ -67,13 +67,13 @@ def run_marks(args):
 
 
 def register_keep(sub):
-    p = sub.add_parser("keep", help="copy closed raw logs aside")
+    p = sub.add_parser("keep", help="copy raw logs aside, newest too")
     p.add_argument("--to", dest="keep_dir", metavar="DIR",
                    default=str(HERE / "keep"))
 
 
 def run_keep(args):
-    files = status.require_files(args.rawlog)[:-1]
+    files = status.require_files(args.rawlog)
     dest = Path(args.keep_dir)
     try:
         dest.mkdir(parents=True, exist_ok=True)
@@ -93,7 +93,8 @@ def run_keep(args):
                 size += p.stat().st_size
     except OSError as e:
         raise LogError("keep failed: %s" % e)
-    print("copied %d files, %.1f MB to %s" % (count, size / 1e6, dest))
+    print("copied %d files, %.1f MB to %s (newest still open)"
+          % (count, size / 1e6, dest))
     return 0
 
 

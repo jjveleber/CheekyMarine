@@ -1,63 +1,52 @@
 # Water checklist
 
-Follows the spec "First outing: live NMEA 2000 data gathering on the
-boat", section "Run of the outing". Run commands in `~/outing`.
-Jenny captains. Plotter stays full screen.
+Real-use trip: the owner drives as usual, the bus is recorded from the
+dock to the end. No drills, no power tests. Run commands in `~/outing`.
+The CapnButts analyst runs `census` and `values` on its own as the trip
+goes and marks what it sees; the owner marks only what the analyst
+cannot see (leaving the dock, a stop, anything odd).
 
-## At the dock (about 15 minutes)
+## Before plugging in (CapnButts, at home or the dock)
 
-- [ ] 1. Connect the drop.
-      `python3 outing.py mark "dock engine off"`
-      `python3 outing.py status`
-      `python3 outing.py census --minutes 2`
-      Same sources as in storage?
-- [ ] 2. Meter the helm socket and read the Garmin voltage, engine off.
-      Dell battery level and charge state (P1 start).
-      Meter on the socket, start the engine if a hand is free (P3).
-      `python3 outing.py mark "engine start"`
-      Read both again, engine running (P2).
+- [ ] Remove any fake bus left from bench tests: stop `canplayer`,
+      delete the vcan `can0` (`sudo ip link delete can0` only if
+      `ip -details link show can0` says `vcan`), then
+      `sudo systemctl unmask --runtime cheekymarine-can0.service`
+      (harmless if not masked). The adapter's udev rule starts the
+      service when it is plugged in.
+      If a fake `can0` stays, the adapter comes up as `can1` and the
+      plotter shows the replay, not the boat.
+- [ ] Plotter release installed (set from GitHub releases only).
+
+## At the dock
+
+- [ ] 1. Garmin chartplotter ON first (with it off, the GPS repeats its
+      address claim about 1600 times a second in listen-only).
+- [ ] 2. Connect the drop to the new tee. VHF 215 stays connected.
+      `python3 outing.py mark "dock connected"`
+      `python3 outing.py status` (LISTEN-ONLY, 250 kbit/s, errors 0)
+      `python3 outing.py census --minutes 2` (VHF 215 present? AIS?)
+- [ ] 3. Ask the devices to report (engine off, Garmin on, owner at the
+      Dell keyboard, hand near the adapter USB cable):
+      `sudo ./tx-test.sh SA` with a free SA from the census (251 was
+      free last time). Abort rules as in the spec, section Transmit
+      test. After it: `python3 outing.py status` says LISTEN-ONLY.
+- [ ] 4. Start the engine.
       `python3 outing.py mark "engine running"`
-      `python3 outing.py census --minutes 2`
 
-## Lake Washington (about 1.5 hours)
+## Underway
 
-- [ ] 3. Speed steps, straight line, about 2 minutes each. Make the
-      marks one at a time, at the start of each step, then check
-      rates, dropouts, depth, SOG vs the captain's speed:
-      `python3 outing.py mark "speed idle"`
-      `python3 outing.py mark "speed 05 kn"`
-      `python3 outing.py mark "speed 10 kn"`
-      `python3 outing.py mark "speed 15 kn"`
-      `python3 outing.py mark "speed cruise"` (21 to 23 kn)
-      `python3 outing.py values --since-mark "speed 05 kn" --until-mark "speed 10 kn"`
-      (same pattern for each step)
-- [ ] 4. Turns: one slow full circle, one turn at cruise.
-      `python3 outing.py mark "circle slow"`
-      `python3 outing.py mark "turn at cruise"`
-      Heading vs COG.
-- [ ] 5. Watch the plotter at cruise: lag, jumps, boat icon (A10, N6).
-- [ ] 6. Any surprise: `python3 outing.py mark "surprise: what"` and
-      note what the Garmin shows.
-- [ ] If bus load is high: `python3 outing.py keep` as files close.
-
-## Lake Union (about 30 minutes)
-
-- [ ] 7. Slow pass near marinas and moored vessels.
-      `python3 outing.py mark "lake union"`
-      `python3 outing.py values --since-mark "lake union" --ais`
-      (A7: target count, message types; how the plotter shows them.)
-- [ ] 8. Time left? A few photos of the Garmin screen next to the
-      plotter at the same spot (C1).
+- [ ] Drive as usual. Owner marks: `python3 outing.py mark "text"`
+      (or tell the analyst and it marks).
+- [ ] Every hour or so: `python3 outing.py keep` (copies the log files,
+      the open one too).
 
 ## Back at the dock
 
-- [ ] 9. P1: Dell battery level and charge state now vs start; any
-      slow-charger warning.
-      `python3 outing.py mark "end dock"`
-- [ ] 10. `python3 outing.py status`, then `python3 outing.py keep`.
-      Note the raw log files that cover the outing.
+- [ ] 5. `python3 outing.py mark "end dock"`
+- [ ] 6. `python3 outing.py status`, then `python3 outing.py keep`.
       Disconnect the drop (ignition off).
 - [ ] Home: tell the analyst "we are home" to get the report sent.
 
 If anything goes wrong: unplug the drop, `python3 outing.py status`.
-Transmit test is NOT part of the water run.
+Nothing is sent on the bus except step 3.

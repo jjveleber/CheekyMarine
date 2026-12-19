@@ -12,7 +12,7 @@ from .fastpacket import Reassembler
 KEY_FIELDS = {
     129025: ["latitude", "longitude"],
     129026: ["cog", "sog"],
-    127250: ["heading"],
+    127250: ["heading", "variation", "reference"],
     128267: ["depth"],
     128259: ["speedWaterReferenced"],
     126992: ["date", "time"],
@@ -215,6 +215,8 @@ def _show(field, v):
         return _num(v * _KN, 1), "kn"
     if field in ("cog", "heading"):
         return _num(v * _DEG % 360, 0), "deg"
+    if field == "variation":
+        return "%+.1f" % (v * _DEG), "deg"
     if field == "depth":
         return _num(v, 1), "m"
     if field == "voltage":
@@ -223,7 +225,8 @@ def _show(field, v):
 
 
 _LABEL = {"latitude": "lat", "longitude": "lon", "speedWaterReferenced":
-          "stw", "numberOfSvs": "svs", "heading": "hdg"}
+          "stw", "numberOfSvs": "svs", "heading": "hdg",
+          "variation": "var", "reference": "hdg ref"}
 
 
 def format_values(stats):

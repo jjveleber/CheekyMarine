@@ -103,16 +103,23 @@ class CliTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertRegex(out, r"^\d\d:\d\d:\d\d breaker on\n$")
 
-    def test_keep_skips_newest(self):
+    def test_keep_copies_open_newest(self):
         dest = self.tmp / "keepdir"
+        newest = "n2k-000003-20261203-100200.log"
         rc, out = run(*self.args("keep", "--to", str(dest)))
         self.assertEqual(rc, 0)
-        self.assertIn("copied 2 files", out)
-        self.assertEqual(len(list(dest.iterdir())), 2)
-        self.assertFalse(
-            (dest / "n2k-000003-20261203-102000.log").exists())
+        self.assertIn("copied 3 files", out)
+        self.assertIn("(newest still open)", out)
+        self.assertEqual((dest / newest).read_bytes(),
+                         (self.raw / newest).read_bytes())
         rc, out = run(*self.args("keep", "--to", str(dest)))
         self.assertIn("copied 0 files", out)
+        with open(self.raw / newest, "a") as f:
+            f.write("(1796300000.000000) can0 09F80103#0011223344556677\n")
+        rc, out = run(*self.args("keep", "--to", str(dest)))
+        self.assertIn("copied 1 files", out)
+        self.assertEqual((dest / newest).read_bytes(),
+                         (self.raw / newest).read_bytes())
 
     def test_marks_survives_bad_line(self):
         Path(self.marks).write_text(
@@ -144,7 +151,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual([p for p in dest.iterdir()
                           if p.suffix == ".log"], [])
         rc, out = run(*self.args("keep", "--to", str(dest)))
-        self.assertIn("copied 2 files", out)
+        self.assertIn("copied 3 files", out)
         for p in dest.glob("*.log"):
             self.assertEqual(p.stat().st_size,
                              (self.raw / p.name).stat().st_size)
@@ -154,7 +161,7 @@ class CliTest(unittest.TestCase):
         dest.mkdir()
         (dest / "n2k-000001-20261203-100000.log").write_bytes(b"short")
         rc, out = run(*self.args("keep", "--to", str(dest)))
-        self.assertIn("copied 2 files", out)
+        self.assertIn("copied 3 files", out)
 
     def test_keep_missing_rawlog(self):
         rc, out = run("--rawlog", "/nonexistent", "keep")

@@ -37,6 +37,15 @@ def ais(ts, pgn, mmsi, seq):
     return out
 
 
+def heading(ts, deg, var_deg, ref):
+    # 127250: sid, heading, deviation NA, variation, reference (0 True)
+    h = round(deg / 57.29577951308232 / 0.0001)
+    v = round(var_deg / 57.29577951308232 / 0.0001) & 0xFFFF
+    data = bytes([0]) + h.to_bytes(2, "little") + b"\xff\x7f" \
+        + v.to_bytes(2, "little") + bytes([0xFC | ref])
+    return fr(ts, 127250, 3, data)
+
+
 class ValuesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -99,6 +108,19 @@ class ValuesTest(unittest.TestCase):
             (128267, 1, "depth")]
         self.assertEqual(e["gaps"], 0)
         self.assertEqual(e["stale"], 0.0)
+
+    def test_heading_reference_and_variation(self):
+        fs = [heading(t, 342.3, 15.4, 0) for t in range(3)]
+        lines = values.format_values(values.value_stats(fs, self.db))
+        text = "\n".join(lines)
+        self.assertIn("hdg ref   s3   True", text)
+        self.assertIn("var       s3   +15.4deg", text)
+        self.assertIn("hdg       s3   342deg", text)
+        west = [heading(t, 90, -3.2, 1) for t in range(3)]
+        text = "\n".join(values.format_values(
+            values.value_stats(west, self.db)))
+        self.assertIn("hdg ref   s3   Magnetic", text)
+        self.assertIn("var       s3   -3.2deg", text)
 
     def test_missing_key_pgns(self):
         fs = [depth(t) for t in range(3)]
