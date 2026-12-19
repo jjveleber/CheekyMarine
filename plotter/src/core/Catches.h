@@ -54,6 +54,7 @@ QJsonObject catchesGeoJson(const QList<Catch>& live); // a Point [lon, lat] per 
 class CatchLog : public QObject {
     Q_OBJECT
     Q_PROPERTY(QStringList speciesList READ speciesList CONSTANT)
+    Q_PROPERTY(bool sheetOpen READ sheetOpen NOTIFY sheetOpenChanged)
 public:
     // References outlive the log; `call` may be null (no stamps). Makes Settings::deviceId once
     // (QUuid, WithoutBraces) when it is "". Reads the live catches once.
@@ -71,12 +72,18 @@ public:
     Q_INVOKABLE bool setOutcome(const QString& id, const QString& outcome); // "" clears
     Q_INVOKABLE bool remove(const QString& id);                             // tombstone
     Q_INVOKABLE QString newestId() const;                                   // "" when none
+    // True while the catch sheet is open: sync holds so a half-filled catch is not pushed.
+    // logCatch turns it on; QML turns it off on close.
+    bool sheetOpen() const { return m_sheetOpen; }
+    Q_INVOKABLE void setSheetOpen(bool open); // emits sheetOpenChanged only on a change
     // Re-reads the live catches from the store (after sync wrote to it) and emits catchesChanged,
     // never edited.
     void reload();
 
 signals:
     void catchesChanged(); // after every committed create, edit or delete, and after reload()
+    void sheetOpenChanged();
+    void created(const QString& id); // after a logCatch write, before edited()
     void edited();         // after a create, edit or delete by the user (not after reload()): sync trigger
 
 private:
@@ -89,5 +96,6 @@ private:
     const FishingCall* m_call;
     std::function<QDateTime()> m_now;
     QList<Catch> m_live;
+    bool m_sheetOpen = false;
     std::shared_ptr<PhotoFiles> m_photos; // null until setPhotoDir
 };

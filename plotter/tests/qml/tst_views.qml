@@ -125,11 +125,17 @@ TestCase {
         property string photo: ""      // the info.photo every record answers
         property var edits: []
         property var removed: []
+        property bool sheetOpen: false
+        property var holds: []         // setSheetOpen calls
+        function setSheetOpen(v) { holds.push(v); sheetOpen = v }
         signal catchesChanged()
         function add(id) { records[id] = { species: "", outcome: "" } }
         function logCatch() {
             logs++
-            if (nextId !== "") add(nextId)
+            if (nextId !== "") {
+                add(nextId)
+                setSheetOpen(true) // like C++ CatchLog::logCatch: the hold is on before the sheet opens
+            }
             return nextId
         }
         function info(id) {
@@ -167,6 +173,8 @@ TestCase {
             edits = []
             removed = []
             newest = ""
+            sheetOpen = false
+            holds = []
         }
     }
     Component { id: mainComp; Main {} }
@@ -2609,6 +2617,61 @@ TestCase {
         verify(!sheet.visible)
         compare(catchStub.removed, [])
         compare(catchStub.edits, [])
+    }
+
+    // The sync hold (sync timing spec 6.2): the catch sheet open on the visible chart page.
+    function test_sheetHoldFollowsSheet() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        compare(catchStub.sheetOpen, true)
+        mouseClick(item(main, "catchDone"))
+        compare(catchStub.sheetOpen, false)
+    }
+
+    function test_sheetHoldChartTapReleases() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        compare(catchStub.sheetOpen, true)
+        tapMap(main)
+        compare(catchStub.sheetOpen, false)
+    }
+
+    function test_sheetHoldPageChangeReleases() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        compare(catchStub.sheetOpen, true)
+        main.page = "settings"
+        compare(catchStub.sheetOpen, false)
+        main.page = "view"
+        compare(catchStub.sheetOpen, true)
+    }
+
+    function test_sheetHoldNoPosition() {
+        catchStub.nextId = ""
+        const main = fishMain(1024, 600)
+        mouseClick(fishButton(main))
+        compare(catchStub.sheetOpen, false)
+    }
+
+    // logCatch with the chart page hidden: the sheet is not on screen, so the settle call must
+    // drop the hold the stub (like C++) turned on.
+    function test_sheetHoldSettlesWhenNoSheetShows() {
+        const main = fishMain(1024, 600)
+        main.page = "settings"
+        item(main, "chartPage").logCatch()
+        compare(catchStub.sheetOpen, false)
+    }
+
+    function test_sheetHoldPinSwitchKeeps() {
+        const main = fishMain(1024, 600)
+        logOne(main)
+        catchStub.add("c7")
+        chartStub.catchHit = "c7"
+        catchStub.holds = []
+        tapMap(main)
+        compare(item(main, "catchSheet").catchId, "c7")
+        compare(catchStub.holds.indexOf(false), -1, "no release during the switch")
+        compare(catchStub.sheetOpen, true)
     }
 
     function test_pinTapOpensSheet() {

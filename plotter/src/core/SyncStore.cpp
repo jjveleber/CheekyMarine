@@ -137,7 +137,7 @@ bool SyncStore::clearPhotoOfOwn(const QString& deviceId)
     if (!db.transaction()) return false;
     if (!run(QStringLiteral("UPDATE catches SET has_photo = 0, photo_version = NULL, photo_removed = NULL "
                             "WHERE device_id = ?"), {deviceId})
-        || !run(QStringLiteral("DELETE FROM sync_state WHERE key LIKE 'photoTries:%'"), {})) {
+        || !run(QStringLiteral("DELETE FROM sync_state WHERE key LIKE 'photoTries:%' OR key LIKE 'photoMiss:%'"), {})) {
         db.rollback();
         return false;
     }

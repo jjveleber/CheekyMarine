@@ -14,10 +14,12 @@
 #include "core/Geo.h"
 #include "core/HttpClient.h"
 #include "core/N2kClient.h"
+#include "core/NetworkWatch.h"
 #include "core/PackCatalog.h"
 #include "core/PackMerge.h"
 #include "core/PanPath.h"
 #include "core/PaletteController.h"
+#include "core/PowerWatch.h"
 #include "core/Recovery.h"
 #include "core/Settings.h"
 #include "core/SignalBridge.h"
@@ -368,6 +370,16 @@ int main(int argc, char* argv[]) {
     QObject::connect(&sync, &SyncEngine::phoneTracksChanged, &chart, applyPhoneTracks);
     // A downloaded photo shows on an open catch sheet: reload re-reads the rows and emits catchesChanged.
     QObject::connect(&sync, &SyncEngine::photosChanged, &catchLog, &CatchLog::reload);
+    // Sync timing (#173, #179): power sets the period; the network coming up runs a full pass (held
+    // while the catch sheet is open) and a call check (never held).
+    PowerWatch power;
+    QObject::connect(&power, &PowerWatch::onPowerChanged, &sync, &SyncEngine::setOnPower);
+    power.start();
+    sync.setOnPower(power.onPower());
+    NetworkWatch net;
+    QObject::connect(&net, &NetworkWatch::cameOnline, &sync, &SyncEngine::networkUp);
+    QObject::connect(&net, &NetworkWatch::cameOnline, &fetcher, &CallFetcher::updateNow);
+    net.start();
 
     // --sheet ais: select the first AIS target that arrives (a dev aid, like the other hidden options).
     if (cli.value(sheetOpt) == "ais") {

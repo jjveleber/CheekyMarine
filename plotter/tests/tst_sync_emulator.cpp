@@ -62,9 +62,23 @@ HttpGetter::Reply jsonReply(const QJsonObject& o)
 // Sends the engine's and the session's production URLs to the emulators. Every refusal is printed with its body.
 class EmulatorHttp : public HttpClient {
 public:
+    // Requests counted by kind since the last resetCounts(): document GET, runQuery, PATCH or commit, other.
+    struct Counts { int get = 0, query = 0, write = 0, other = 0; };
+    Counts counts;
+    void resetCounts() { counts = {}; }
+
     void send(const HttpRequest& req, std::function<void(HttpGetter::Reply)> done) override
     {
         const QString host = req.url.host();
+        if (host == QStringLiteral("firestore.googleapis.com")) {
+            const QString path = req.url.path();
+            if (path.endsWith(QStringLiteral(":runQuery"))) ++counts.query;
+            else if (req.method == "PATCH" || path.endsWith(QStringLiteral(":commit"))) ++counts.write;
+            else if (req.method == "GET") ++counts.get;
+            else ++counts.other;
+        } else {
+            ++counts.other;
+        }
         if (host == QStringLiteral("oauth2.googleapis.com")) {
             if (req.url.path() == QStringLiteral("/device/code"))
                 return done(jsonReply({{"device_code", "dc"}, {"user_code", "TEST-CODE"},
@@ -530,6 +544,28 @@ private slots:
         QFile f(PhotoFiles(m_tmp.path() + "/photos").path(id, version));
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(f.readAll(), kJpeg);
+    }
+
+    // Spec 6.6: the cost of one idle pass, full (Sync now) and light (a scheduled pass inside the 15 minute full cadence).
+    void idlePassCost()
+    {
+        auto run = [&](bool full, EmulatorHttp::Counts& out) {
+            m_http.resetCounts();
+            if (full)
+                m_engine->syncNow();
+            else
+                m_engine->triggerScheduled();
+            QTRY_VERIFY_WITH_TIMEOUT(!m_engine->running(), 60000);
+            QVERIFY2(m_engine->status().startsWith(QStringLiteral("Last sync: ")), qPrintable(m_engine->status()));
+            QCOMPARE(m_engine->lastPassFull(), full);
+            out = m_http.counts;
+        };
+        EmulatorHttp::Counts f, l;
+        run(true, f);
+        qInfo("IDLE PASS full: get=%d runQuery=%d patch/commit=%d other=%d", f.get, f.query, f.write, f.other);
+        run(false, l);
+        qInfo("IDLE PASS light: get=%d runQuery=%d patch/commit=%d other=%d", l.get, l.query, l.write, l.other);
+        QVERIFY2(l.get + l.query <= 10, "a light idle pass reads more than 10 documents (spec 6.6 stop rule)");
     }
 
     void cleanupTestCase()

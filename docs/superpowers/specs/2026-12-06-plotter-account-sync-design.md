@@ -105,7 +105,7 @@ A `SyncEngine` (`plotter/src/core/Sync*.{h,cpp}`) runs passes on the main thread
 6. Push the boat's track points, enforce the account cap.
 7. Pull other devices' track points.
 
-**When a pass runs (my call):**
+**When a pass runs (my call):** (Superseded by section 6.1 of `2026-12-12-plotter-sync-timing-design.md`: power, the catch window, network-up and the sheet hold change this list.)
 - At start and at sign-in.
 - Every 15 minutes while signed in (the fishing call's cadence).
 - 2 seconds after a catch create, edit or delete (one pass for a burst of edits, like wa-creel).

@@ -43,6 +43,7 @@ PLUGINS=(
     imageformats/libqjpeg.so
     iconengines/libqsvgicon.so
     tls/libqopensslbackend.so
+    networkinformation/libqnetworkmanager.so
     platforminputcontexts/libcomposeplatforminputcontextplugin.so
     platforminputcontexts/libibusplatforminputcontextplugin.so
 )
