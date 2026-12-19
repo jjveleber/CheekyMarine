@@ -425,6 +425,15 @@ TestCase {
         compare(mapItem.gestures, 1, "the next drag pans")
         fuzzyCompare(mapItem.panX, 100, 1)
         fuzzyCompare(mapItem.panY, 0, 1)
+
+        // A mouse press clears it too: pinch again, then a mouse drag pans.
+        touchEvent(map).press(0, map, 300, 300).press(1, map, 400, 300).commit()
+        for (let i = 1; i <= 10; ++i)
+            touchEvent(map).move(0, map, 300 - 10 * i, 300).move(1, map, 400 + 10 * i, 300).commit()
+        touchEvent(map).release(0, map, 200, 300).release(1, map, 500, 300).commit()
+        mouseDrag(map, 300, 300, 120, 0)
+        compare(mapItem.gestures, 2, "a mouse drag after a pinch pans")
+        verify(mapItem.panX > 100, "the mouse drag moved the view")
     }
 
     // A legend with no rows at all: no button that would open a blank sheet. Without a pack the
