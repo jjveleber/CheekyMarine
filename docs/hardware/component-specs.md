@@ -843,7 +843,7 @@ This doc changes some lines of `docs/superpowers/specs/2026-10-28-cheekymarine-d
 
 ## To order
 
-Picks made, nothing ordered yet except the N2K adapter box (ordered 2026-12-20). The owner places every order; this list only tracks what to buy.
+Picks made, nothing ordered yet except the N2K adapter box and the Dell tablet mount (both ordered 2026-12-20). The owner places every order; this list only tracks what to buy.
 
 | Part | Pick | Qty | Where | Price | Picked |
 |---|---|---|---|---|---|
@@ -855,7 +855,7 @@ Picks made, nothing ordered yet except the N2K adapter box (ordered 2026-12-20).
 | 16. Enclosure | Hammond 1554X2GY (polycarbonate, grey RAL 7035, 300 x 200 x 90 mm outside; Mouser's page says ABS, but Hammond's drawing and the UL 94 5VA and UL 508A on the same page are the polycarbonate version: check the box label on arrival) | 1 | Mouser (546-1554X2GY), https://www.mouser.com/en/ProductDetail/Hammond-Manufacturing/1554X2GY?qs=y6ZabgHbY%252Bw91jgV1h8NiA%3D%3D | $60.43, before tax and shipping; no tariff warning on the saved page; 3 in stock 2026-11-02 | 2026-11-02 |
 | 20. Heat sink | Wakefield 394-2AB (127 x 139.7 mm flat base, 38 mm fins, 1.51 °C/W natural convection, black anodized) | 1 | Mouser, https://www.mouser.com/en/ProductDetail/Wakefield-Thermal/394-2AB?qs=8GtUBYxqNFCFyFSKp5x8vg%3D%3D | $35.14, before tax and shipping; 76 in stock 2026-11-02 | 2026-11-02 |
 | N2K adapter box (Dell helm, not a numbered part) | LeMotech IP67 junction box, ASIN B075DL2HJ2 (ABS, gray, 100 x 100 x 75 mm outside, about 94 x 94 x 70 mm inside per the listing, ±2 mm). Holds the SH-C30G; the N2K cable enters through a 1/4" NPT gland (about 14 mm hole), the USB cable through a 1/2" NPT gland (about 21.5 mm hole), both from the TICONN kit on hand | 1 | Amazon, https://www.amazon.com/dp/B075DL2HJ2, sold by Le Meng (100% positive, 223 ratings in 12 months); listing 4.6 stars, 1,241 ratings shared across sizes | $9.99, before tax and shipping; in stock 2026-12-20. **Ordered by the owner 2026-12-20** | 2026-12-20 |
-| Dell tablet mount (Dell helm, not a numbered part) | FPN PTM-01 tablet mount, ASIN B0DB1DK2GB (dual 3.5 in suction cups, aluminum arm, 360° rotation, screw clamp with silicone pads, 6.3 to 9.4 in / 160 to 239 mm). Holds the Dell 7320 tablet in landscape on the windshield, keyboard off. A trial: part 17 disqualifies suction for the old sealed box; tether the Dell and watch the cups on cold, damp glass | 1 | Amazon, https://www.amazon.com/dp/B0DB1DK2GB, sold by FPN-US, ships from Amazon (seller rating page did not load); listing 4.6 stars, 174 ratings | $29.99, before tax and shipping, 2026-12-20 | 2026-12-20 |
+| Dell tablet mount (Dell helm, not a numbered part) | FPN PTM-01 tablet mount, ASIN B0DB1DK2GB (dual 3.5 in suction cups, aluminum arm, 360° rotation, screw clamp with silicone pads, 6.3 to 9.4 in / 160 to 239 mm). Holds the Dell 7320 tablet in landscape on the windshield, keyboard off. A trial: part 17 disqualifies suction for the old sealed box; tether the Dell and watch the cups on cold, damp glass | 1 | Amazon, https://www.amazon.com/dp/B0DB1DK2GB, sold by FPN-US, ships from Amazon (seller rating page did not load); listing 4.6 stars, 174 ratings | $29.99, before tax and shipping, 2026-12-20. **Ordered by the owner 2026-12-20, due 2026-12-22** | 2026-12-20 |
 
 **On hand (owner's stock, not to order).**
 
