@@ -843,7 +843,7 @@ This doc changes some lines of `docs/superpowers/specs/2026-10-28-cheekymarine-d
 
 ## To order
 
-Picks made, nothing ordered yet. The owner places every order; this list only tracks what to buy.
+Picks made, nothing ordered yet except the N2K adapter box (ordered 2026-12-20). The owner places every order; this list only tracks what to buy.
 
 | Part | Pick | Qty | Where | Price | Picked |
 |---|---|---|---|---|---|
@@ -854,7 +854,7 @@ Picks made, nothing ordered yet. The owner places every order; this list only tr
 | 4d. Relay | Panasonic ALZ52F12W (LZ, SPST-NO, 16 A, 12 V coil 400 mW, sealed, class F) | 2 (boat and a spare or the bench) | Mouser, https://www.mouser.com/en/ProductDetail/Panasonic-Industry/ALZ52F12W?qs=RtJ0qN3PzodaBpyN79bw0w%3D%3D | $3.04 each, $6.08 for 2, before tax and shipping; no tariff warning on the saved page; 23 in stock 2026-11-02 | 2026-11-02 |
 | 16. Enclosure | Hammond 1554X2GY (polycarbonate, grey RAL 7035, 300 x 200 x 90 mm outside; Mouser's page says ABS, but Hammond's drawing and the UL 94 5VA and UL 508A on the same page are the polycarbonate version: check the box label on arrival) | 1 | Mouser (546-1554X2GY), https://www.mouser.com/en/ProductDetail/Hammond-Manufacturing/1554X2GY?qs=y6ZabgHbY%252Bw91jgV1h8NiA%3D%3D | $60.43, before tax and shipping; no tariff warning on the saved page; 3 in stock 2026-11-02 | 2026-11-02 |
 | 20. Heat sink | Wakefield 394-2AB (127 x 139.7 mm flat base, 38 mm fins, 1.51 °C/W natural convection, black anodized) | 1 | Mouser, https://www.mouser.com/en/ProductDetail/Wakefield-Thermal/394-2AB?qs=8GtUBYxqNFCFyFSKp5x8vg%3D%3D | $35.14, before tax and shipping; 76 in stock 2026-11-02 | 2026-11-02 |
-| N2K adapter box (Dell helm, not a numbered part) | LeMotech IP67 junction box, ASIN B075DL2HJ2 (ABS, gray, 100 x 100 x 75 mm outside, about 94 x 94 x 70 mm inside per the listing, ±2 mm). Holds the SH-C30G; the N2K cable enters through a 1/4" NPT gland (about 14 mm hole), the USB cable through a 1/2" NPT gland (about 21.5 mm hole), both from the TICONN kit on hand | 1 | Amazon, https://www.amazon.com/dp/B075DL2HJ2, sold by Le Meng (100% positive, 223 ratings in 12 months); listing 4.6 stars, 1,241 ratings shared across sizes | $9.99, before tax and shipping; in stock 2026-12-20 | 2026-12-20 |
+| N2K adapter box (Dell helm, not a numbered part) | LeMotech IP67 junction box, ASIN B075DL2HJ2 (ABS, gray, 100 x 100 x 75 mm outside, about 94 x 94 x 70 mm inside per the listing, ±2 mm). Holds the SH-C30G; the N2K cable enters through a 1/4" NPT gland (about 14 mm hole), the USB cable through a 1/2" NPT gland (about 21.5 mm hole), both from the TICONN kit on hand | 1 | Amazon, https://www.amazon.com/dp/B075DL2HJ2, sold by Le Meng (100% positive, 223 ratings in 12 months); listing 4.6 stars, 1,241 ratings shared across sizes | $9.99, before tax and shipping; in stock 2026-12-20. **Ordered by the owner 2026-12-20** | 2026-12-20 |
 
 **On hand (owner's stock, not to order).**
 
