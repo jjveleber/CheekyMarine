@@ -19,7 +19,7 @@
 
 ## Review Focus
 
-1. The desktop takes the window out of full screen while Settings is open: the row must read Off at once (binding on `visibility`, not a cached flag). Pinned by `test_settingsFullscreenFollowsWindow`.
+1. The owner drags the window down out of full screen (or the desktop takes it out) while Settings is open: the row must read Off at once (binding on `visibility`, not a cached flag). Pinned by `test_settingsFullscreenFollowsWindow`.
 2. Window maximized or windowed (`Window.Maximized`, `Window.Windowed`): both read Off, tap goes full screen. Pinned by the same test (sets `Window.Maximized`).
 3. `SettingsPage` created without a window (every existing test): no row, no error. Pinned by `test_settingsFullscreenHiddenWithoutWindow`.
 4. Real window on the tablet: offscreen tests cannot show real full screen; the owner confirms on CapnButts after release.
@@ -122,4 +122,4 @@ git commit -m "feat(plotter): full screen toggle in Settings"
 
 - [ ] **Step 6: Real window check**
 
-Run the built `cheekyplotter --fullscreen` on a desktop session (the laptop or CapnButts via its session): take the window out with the desktop, open Settings, confirm the row reads Off, tap it, confirm the window is full screen and the row reads On; tap again, confirm it leaves full screen. Record the result on the PR.
+Run the built `cheekyplotter --fullscreen` on a desktop session (the laptop or CapnButts via its session): open Settings while full screen (row reads On), drag the window down out of full screen with Settings still open, confirm the row turns Off without leaving the page, tap it, confirm the window is full screen and the row reads On; tap again, confirm it leaves full screen. Record the result on the PR.
