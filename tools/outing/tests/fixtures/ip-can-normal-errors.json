@@ -1,0 +1,1 @@
+[{"ifname":"can0","flags":["NOARP","UP","LOWER_UP","ECHO"],"link_type":"can","linkinfo":{"info_kind":"can","info_data":{"ctrlmode":[],"state":"ERROR-ACTIVE","berr_counter":{"tx":0,"rx":12},"bittiming":{"bitrate":250000}},"info_xstats":{"restarts":0,"bus_error":3,"arbitration_lost":0,"error_warning":0,"error_passive":0,"bus_off":0}},"stats64":{"rx":{"errors":0,"dropped":0}}}]

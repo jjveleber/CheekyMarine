@@ -30,6 +30,8 @@ jobs:
           sudo ip link set up vcan0
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      - name: Outing toolkit tests
+        run: python3 -m unittest discover -s tools/outing/tests -t tools/outing -v
       - name: Require vcan test to run (not skip)
         run: |
           ./build/n2kd/n2kd_tests "[vcan]" --reporter junit --out vcan.xml
