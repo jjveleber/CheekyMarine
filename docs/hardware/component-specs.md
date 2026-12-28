@@ -859,6 +859,8 @@ Picks made, nothing ordered yet except the N2K adapter box and the Dell tablet m
 
 **On hand (owner's stock, not to order).**
 
+- **Ordered 2026-12-05 (owner), not yet arrived:** backbone tee for part 12, Regatta Processing NMEA 2000 (N2K) Tee T-Connector, https://www.amazon.com/dp/B086N5H6NH. Not Garmin; a passive standard Micro-C tee fits the Garmin backbone. On arrival check the gender layout (one male and one female backbone end, female drop port), the gaskets in each port, and a test fit before the boat.
+
 - 2. LC filter electrolytic: 2 x Panasonic EEU-FS1K101 (100 µF, 80 V, low ESR, 600 mA ripple each), bought from Mouser 2020-05-17. Wired in parallel (200 µF, 1.2 A ripple), with the one 0.33 ohm resistor in series with the pair. Before use: confirm on the datasheet the FS series is 105 °C with 2000 h or more, and reform them (bring them up slowly through a resistor from the bench supply and check the leakage is low), since they have sat unpowered since 2020. Replace with new parts if either leaks or bulges.
 - N2K adapter (Dell helm): DSD TECH SH-C30G isolated USB-to-CAN adapter (CANable 1.0 Pro based, candleLight firmware, gs_usb, board 53.5 x 36.0 mm, USB Type-B, 4-pin 5.08 mm screw terminal), https://www.amazon.com/dp/B0CDGGBZDT. Set its 120 ohm terminator off on the boat's backbone.
 - USB cable (Dell to adapter): UGREEN 80805, USB-C to USB-B, USB 2.0, 3 ft, https://www.amazon.com/dp/B086ZGYK6K. Both ends molded, so it enters the box with its plug pushed through a 1/2" NPT gland and the cable built up with self-amalgamating tape to the gland's 7 to 12 mm range.
@@ -879,7 +881,7 @@ Picks made, nothing ordered yet except the N2K adapter box and the Dell tablet m
 - **CAN HAT standoff height.** Waveshare doesn't state what standoffs ship with the 27338 or whether they clear the Active Cooler. Check on arrival; buy 16 mm M2.5 standoffs and a header extender if needed.
 - **CAN HAT isolation voltage.** Not published. Optional question to Waveshare.
 - **Enclosure drawing.** Octopart's inside dimensions for the 1554X2GY need confirming on Hammond's drawing.
-- **Free tee port.** Look at the backbone. If none, add a Micro-C T-connector.
+- **Free tee port.** Checked on the trailer (2026-12-05): none. The backbone has four tees (plotter, bus power, the run to the GPS24xd, VHF 215 AIS), all in use; the trailer test borrowed the VHF's port. Add one Micro-C T-connector: ORDERED 2026-12-05 by the owner (Regatta Processing NMEA 2000 tee, Amazon B086N5H6NH; see On hand).
 - **Spare helm switch or fuse circuit.** The unit switch goes on the case (part 3); a spare helm rocker stays the alternative. A spare fuse circuit can replace the inline fuse holder only if it is standby; see the next item.
 - **Fuse box under the helm (check on the boat).** The boat has one (owner, 2026-10-31). When the boat is back, meter the supply side of the slot you'd use (the box's bus, not an empty slot's output, which reads 0 V either way), with the main switch on and then off. One box can mix standby and switched slots, so check the slot itself.
   - Live with the switch off (standby): trace the box's supply to the house battery side of the main switch (not a start or kicker battery), check the reading holds under a small load (not back-fed by another device), and check the box's own supply fuse is within 7 in of the battery. Then a slot can carry the 7.5 A feed and replace the inline holder (parts 1, 4a), if the box's supply is sized for another 3.6 A and the slot's terminal takes the part 19 gauge.
