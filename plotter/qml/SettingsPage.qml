@@ -9,6 +9,7 @@ Item {
     property real rightInset: 0         // the tab bar strip over the page's right edge
     property QtObject call: null        // FishingCall: the cached call's generated time
     property QtObject fetcher: null     // CallFetcher; null: no Fishing call block
+    property var window: null           // the app window: the Full screen row; null hides it
     property QtObject account: null     // AccountSession; null: no Account block
     property QtObject sync: null        // SyncEngine
     signal showAbout()
@@ -235,6 +236,13 @@ Item {
                 objectName: "row-chartNotice"
                 text: "Chart notice: " + (page.settings.showChartNotice ? "On" : "Off")
                 onClicked: page.settings.showChartNotice = !page.settings.showChartNotice
+            }
+            ChoiceRow {
+                objectName: "row-fullscreen"
+                visible: page.window !== null
+                readonly property bool full: page.window !== null && page.window.visibility === Window.FullScreen
+                text: "Full screen: " + (full ? "On" : "Off")
+                onClicked: full ? page.window.showNormal() : page.window.showFullScreen()
             }
             Stepper {
                 title: "Panel diagonal"

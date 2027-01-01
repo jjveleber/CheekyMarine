@@ -275,6 +275,7 @@ ApplicationWindow {
                 fetcher: root.fetcher
                 account: root.account
                 sync: root.sync
+                window: root
                 rightInset: tabBar.width
                 onShowAbout: root.page = "about"
             }

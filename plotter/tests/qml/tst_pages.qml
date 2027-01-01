@@ -1626,6 +1626,62 @@ TestCase {
         compare(kids[i + 1], row, "right after the Hide tab bar row")
     }
 
+    // The Full screen row: reads the window's live visibility and switches it in and out.
+    Component {
+        id: windowStubComp
+        QtObject {
+            property int visibility: Window.FullScreen
+            function showFullScreen() { visibility = Window.FullScreen }
+            function showNormal() { visibility = Window.Windowed }
+        }
+    }
+    function makeFullscreenSettings(win) {
+        const page = createTemporaryObject(settingsComp, testCase, { width: 1200, height: 800, settings: fixture.settings, window: win })
+        verify(page, "SettingsPage")
+        return page
+    }
+
+    function test_settingsFullscreenToggle() {
+        const win = createTemporaryObject(windowStubComp, testCase)
+        const page = makeFullscreenSettings(win)
+        const row = H.byName(page, "row-fullscreen")
+        verify(row, "row-fullscreen")
+        verify(row.visible)
+        compare(row.text, "Full screen: On")
+        tap(row)
+        compare(win.visibility, Window.Windowed)
+        compare(row.text, "Full screen: Off")
+        tap(row)
+        compare(win.visibility, Window.FullScreen)
+        compare(row.text, "Full screen: On")
+        const notice = H.byName(page, "row-chartNotice")
+        const kids = notice.parent.children
+        let i = 0
+        while (kids[i] !== notice) ++i
+        compare(kids[i + 1], row, "right after the Chart notice row")
+    }
+
+    // A drag or the desktop takes the window out of full screen: the row follows at once.
+    function test_settingsFullscreenFollowsWindow() {
+        const win = createTemporaryObject(windowStubComp, testCase)
+        const page = makeFullscreenSettings(win)
+        const row = H.byName(page, "row-fullscreen")
+        verify(row, "row-fullscreen")
+        win.visibility = Window.Maximized
+        compare(row.text, "Full screen: Off")
+        tap(row)
+        compare(win.visibility, Window.FullScreen)
+        compare(row.text, "Full screen: On")
+        win.visibility = Window.Windowed
+        compare(row.text, "Full screen: Off")
+    }
+
+    function test_settingsFullscreenHiddenWithoutWindow() {
+        const page = makeSettings()
+        const row = H.byName(page, "row-fullscreen")
+        verify(!row || !row.visible, "no row without a window")
+    }
+
     // The Fishing call block (spec 6.7): last check, the call's time, Update now with its result
     // line, and the base URL behind the keyboard.
     QtObject {
